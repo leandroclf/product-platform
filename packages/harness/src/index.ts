@@ -6,3 +6,4 @@ export * from './observability/kpis.js';
 export * from './commerce/payment-event-wire.js';
 export * from './core/transaction.js';
 export * from './economics/financial-records.js';
+export * from './core/subscription-access.js';
