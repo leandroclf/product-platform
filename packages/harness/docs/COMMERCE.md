@@ -50,3 +50,5 @@ O pagamento de uma **assinatura** cujo webhook se perdeu não é lançado no led
 ## Acesso
 
 `resolveAccess` responde a partir do estado confirmado. A assinatura tem precedência sobre o avulso; o avulso vale enquanto o saldo do pagamento for positivo.
+
+O harness impede a segunda assinatura, mas não a segunda compra avulsa: comprar dois pacotes é legítimo. Quem repete o mesmo `intentId` nunca paga duas vezes. O exemplo guarda esse id por aba do navegador; com um pagamento avulso ainda pendente, outra aba consegue abrir uma nova compra.

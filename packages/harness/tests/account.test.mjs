@@ -5,7 +5,7 @@ import { openDatabase } from './support/database.mjs';
 
 const scope = { productId: 'fixture-product', environment: 'sandbox' }, payments = { ...scope, providerAccountId: 'fixture-account', gateway: 'stripe' };
 let db, pool;
-before(async () => { db = await openDatabase(['001_payment_inbox.sql', '002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '005_usage.sql', '006_refund_reversal.sql', '007_checkout.sql', '008_invoices.sql', '009_account_keys.sql', '010_checkout_recovery.sql', '011_rate_limit.sql', '012_operations.sql', '013_invoice_recovery.sql', '014_reopen_unconfirmed_checkouts.sql']); pool = db.pool(); });
+before(async () => { db = await openDatabase(['001_payment_inbox.sql', '002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '005_usage.sql', '006_refund_reversal.sql', '007_checkout.sql', '008_invoices.sql', '009_account_keys.sql', '010_checkout_recovery.sql', '011_rate_limit.sql', '012_operations.sql', '013_invoice_recovery.sql', '014_recheck_unconfirmed_checkouts.sql']); pool = db.pool(); });
 after(() => db.destroy());
 const run = work => withTransaction(pool, work);
 const issue = (tenantId, role = 'owner', extra = {}) => run(tx => issueApiKey(tx, scope, { tenantId, role, ...extra })), auth = key => run(tx => authenticateApiKey(tx, scope, key)), revoke = (tenantId, keyId) => run(tx => revokeApiKey(tx, scope, tenantId, keyId));
