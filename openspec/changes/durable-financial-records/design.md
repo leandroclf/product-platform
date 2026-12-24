@@ -25,6 +25,11 @@ entre estados, então prevalece o evento mais recente; `canceled` é terminal. `
 empate com status diferente mantém o estado mais restritivo e marca `needs_reconciliation`.
 `status_since` só muda quando o status muda, para que atualizações repetidas não estendam o período de tolerância.
 
+## Cobertura da liquidação
+
+Um recurso só conta como liquidado quando a soma bruta das transações de saldo é igual ao confirmado, na mesma moeda.
+Se o provedor liquida em moeda diferente da cobrança, a cobertura permanece `partial`: não há conversão implícita.
+
 ## Concorrência
 
 Todos os efeitos rodam na transação do handler da inbox, sob o lock consultivo do recurso. Estornos e contestações são

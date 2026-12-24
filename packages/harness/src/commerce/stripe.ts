@@ -26,6 +26,16 @@ export class StripeAdapter implements IPaymentGateway {
     const r=await gatewayFetch<any>('https://api.stripe.com/v1/payment_intents',{method:'POST',headers:this.headers(input.idempotencyKey),body}); return {id:r.id,status:r.status,clientSecret:r.client_secret};
   }
   async cancelSubscription(id:string):Promise<void>{ await gatewayFetch('https://api.stripe.com/v1/subscriptions/'+encodeURIComponent(id),{method:'DELETE',headers:this.headers()}); }
+  /** Read-only snapshot for reconciliation. observedAt precedes the request, so later events still win. */
+  async retrieveState(type:'payment'|'subscription',id:string):Promise<{status:NormalizedPaymentEvent['status'];observedAt:string}>{
+    const observedAt=new Date().toISOString(), resource=type==='payment'?'payment_intents':'subscriptions';
+    const r=await gatewayFetch<{id:string;status:string}>('https://api.stripe.com/v1/'+resource+'/'+encodeURIComponent(id),{headers:this.headers()});
+    if(r.id!==id)throw new Error('stripe returned a different resource');
+    const map:Record<string,string>=type==='payment'
+      ?{succeeded:'paid',requires_payment_method:'failed',canceled:'canceled',requires_capture:'authorized',processing:'pending',requires_action:'pending',requires_confirmation:'pending'}
+      :{active:'active',trialing:'active',past_due:'past_due',canceled:'canceled',incomplete_expired:'canceled',unpaid:'failed',incomplete:'pending',paused:'paused'};
+    return {status:(map[r.status]??'unknown') as NormalizedPaymentEvent['status'],observedAt};
+  }
   async verifyWebhook({rawBody,headers}:WebhookInput):Promise<boolean>{
     const sig=headers.get('stripe-signature');
     if (!sig || sig.length > 8192 || !this.webhookSecret) return false;
@@ -43,7 +53,13 @@ export class StripeAdapter implements IPaymentGateway {
   async normalizeWebhook(input:WebhookInput):Promise<NormalizedPaymentEvent>{
     if (!await this.verifyWebhook(input)) throw new Error('invalid stripe webhook signature or delivery timestamp');
     const e=JSON.parse(input.rawBody); const o=e.data?.object||{}; const isSub=String(e.type).startsWith('customer.subscription.');
-    const map:Record<string,string>={succeeded:'paid',requires_payment_method:'failed',active:'active',past_due:'past_due',canceled:'canceled',unpaid:'failed'};
-    return {idempotencyKey:'stripe:'+e.id,gateway:this.name,externalEventId:e.id,externalResourceId:o.id,type:isSub?'subscription':'payment',action:e.type,status:(map[o.status]||'unknown') as any,amountMinor:o.amount_received??o.amount,currency:o.currency?.toUpperCase(),tenantId:o.metadata?.tenant_id,occurredAt:new Date((e.created||Math.floor(Date.now()/1000))*1000).toISOString(),rawType:e.type};
+    const map:Record<string,string>={succeeded:'paid',requires_payment_method:'failed',active:'active',past_due:'past_due',canceled:'canceled',unpaid:'failed',
+      ...(isSub?{trialing:'active',incomplete:'pending',incomplete_expired:'canceled',paused:'paused'}:{})};
+    // Refunds and disputes describe an existing payment: keep its identity so effects on it are serialized together.
+    // A refunded charge keeps status "succeeded"; amount_refunded is the cumulative refunded amount.
+    const isRefund=e.type==='charge.refunded', isDispute=String(e.type).startsWith('charge.dispute.');
+    const resourceId=isRefund||isDispute?o.payment_intent??o.charge??o.id:o.id;
+    const status=isRefund?(o.refunded===true?'refunded':'paid'):isDispute?'unknown':map[o.status]||'unknown';
+    return {idempotencyKey:'stripe:'+e.id,gateway:this.name,externalEventId:e.id,externalResourceId:resourceId,type:isSub?'subscription':'payment',action:e.type,status:status as any,amountMinor:isRefund?o.amount_refunded:o.amount_received??o.amount,currency:o.currency?.toUpperCase(),tenantId:o.metadata?.tenant_id,occurredAt:new Date((e.created||Math.floor(Date.now()/1000))*1000).toISOString(),rawType:e.type};
   }
 }
