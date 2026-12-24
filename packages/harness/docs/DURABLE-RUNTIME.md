@@ -9,6 +9,7 @@ serviço ou banco central. Estas capacidades **não** estão em `harness-v0.2.1`
 | Ledger, estado e liquidação | `002` | `applyPaymentEvent`, `reconcilePaymentState`, `recordSettlement`, `ledgerSummary` |
 | Compra e acesso | `003` (requer `002`) | `beginPurchase`, `bindPurchase`, `resolveAccess` |
 | Outbox | `004` | `PostgresOutbox` |
+| Estorno que falhou e estados normalizados | `006` (requer `002` e `004`) | usada por `applyPaymentEvent` |
 | Uso | `005` | `reserveUsage`, `commitUsage`, `releaseUsage`, `readUsage` |
 | Métricas | nenhuma | `renderMetrics` |
 
@@ -16,8 +17,8 @@ serviço ou banco central. Estas capacidades **não** estão em `harness-v0.2.1`
 
 ```ts
 await inbox.processNext(scope, async (tx, event) => {
-  const { state } = await applyPaymentEvent(tx, scope, event);
-  if (state === 'applied') await outbox.enqueueProductEvent(tx, outboxScope, 'payment:' + event.externalEventId, productEvent);
+  const { statusChanged } = await applyPaymentEvent(tx, scope, event);
+  if (statusChanged) await outbox.enqueueProductEvent(tx, outboxScope, 'payment:' + event.externalEventId, productEvent);
 });
 ```
 
@@ -31,6 +32,9 @@ Estado, lançamento, mensagem e marca de processado são confirmados juntos. Exe
 - **Tarifa e líquido** são `null` enquanto a liquidação não cobre todo o confirmado na mesma moeda.
 - **`needs_reconciliation`** precisa de uma rotina que busque o estado no provedor, fora da transação, e chame
   `reconcilePaymentState`.
+- **Estorno que falha** (`refund.failed`) gera `refund_reversal` e devolve o status `paid`. A documentação do Stripe não diz se
+  `amount_refunded` diminui depois disso; um estorno posterior no mesmo pagamento é sinalizado para reconciliação.
+- **Retenção** da outbox e da inbox é decisão do produto: o harness não apaga registros.
 - **Limite `null`** é ilimitado. Trate plano desconhecido como erro.
 - O papel de runtime não deve ser dono das tabelas: o dono pode desativar o trigger append-only.
 
@@ -39,6 +43,7 @@ Estado, lançamento, mensagem e marca de processado são confirmados juntos. Exe
 | Evento | `harness-v0.2.1` | Próxima versão |
 | --- | --- | --- |
 | `charge.refunded` | recurso `ch_…`, `paid`, valor cheio | recurso `pi_…`, valor estornado acumulado; `refunded` só no estorno total |
+| `refund.failed` | recurso `re_…`, `unknown` | recurso `pi_…`, `paid`, valor devolvido |
 | `charge.dispute.*` | recurso `dp_…` | recurso `pi_…`, status `unknown` |
 | assinatura `trialing`, `incomplete`, `incomplete_expired`, `paused` | `unknown` | `active`, `pending`, `canceled`, `paused` |
 

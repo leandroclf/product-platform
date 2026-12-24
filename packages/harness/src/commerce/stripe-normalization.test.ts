@@ -22,6 +22,10 @@ test('a dispute belongs to the disputed payment and does not claim a payment sta
   const dispute = await normalize('charge.dispute.funds_withdrawn', { id: 'dp_1', charge: 'ch_1', payment_intent: 'pi_1', amount: 1000, currency: 'brl', status: 'needs_response' });
   assert.deepEqual([dispute.externalResourceId, dispute.amountMinor, dispute.status], ['pi_1', 1000, 'unknown']);
 });
+test('a failed refund refers to the payment whose money came back', async () => {
+  const failed = await normalize('refund.failed', { id: 're_1', charge: 'ch_1', payment_intent: 'pi_1', amount: 300, currency: 'brl', status: 'failed' });
+  assert.deepEqual([failed.externalResourceId, failed.amountMinor, failed.status, failed.type], ['pi_1', 300, 'paid', 'payment']);
+});
 test('subscription lifecycle states are not lost', async () => {
   for (const [provider, expected] of [['trialing', 'active'], ['incomplete', 'pending'], ['incomplete_expired', 'canceled'], ['paused', 'paused'], ['past_due', 'past_due'], ['active', 'active'], ['unpaid', 'failed'], ['something_new', 'unknown']]) {
     assert.equal((await normalize('customer.subscription.updated', { id: 'sub_1', status: provider })).status, expected, provider);

@@ -77,7 +77,7 @@ test('product events are validated against the contract and the scope', async ()
 });
 test('stats are aggregates and scoped', async () => {
   const outbox = new PostgresOutbox(pool), scope = fresh();
-  assert.deepEqual(await outbox.stats(scope), { pending: 0, delivered: 0, deadLetter: 0, oldestPendingAgeSeconds: null });
+  assert.deepEqual(await outbox.stats(scope), { pending: 0, deadLetter: 0, oldestPendingAgeSeconds: null });
   await put(outbox, scope, message('m')); const stats = await outbox.stats(scope);
   assert.equal(stats.pending, 1); assert.ok(stats.oldestPendingAgeSeconds >= 0);
 });

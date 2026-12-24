@@ -30,10 +30,10 @@ export const release = {
 };
 export const eventContext = { productId, environment, releaseSha: release.sha };
 
-export function openPool(passwordName = 'RUNTIME_PASSWORD', max = 10) {
+export function openPool(passwordName = 'RUNTIME_PASSWORD', max = 10, parameters = {}) {
   return new Pool({
     ...parseDatabaseUrl(required('DATABASE_URL'), secret(passwordName)), max,
-    parameters: { statement_timeout: 10_000, idle_in_transaction_session_timeout: 30_000, application_name: productId },
+    parameters: { statement_timeout: 10_000, idle_in_transaction_session_timeout: 30_000, application_name: productId, ...parameters },
   });
 }
 

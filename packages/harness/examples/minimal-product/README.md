@@ -35,10 +35,13 @@ anterior é restaurada.
 | `postgres` | Banco do produto, sem porta publicada |
 
 Estado, segredos aleatórios e builds ficam em `.local/`, ignorado pelo Git. Apagar `.local/secrets` com o volume ainda
-existente impede o acesso ao banco.
+existente impede o acesso ao banco. Em Linux nativo, os arquivos de segredo (modo 0600) precisam ser legíveis pelos usuários
+70 e 1000 dos containers; o roteiro só foi verificado no Docker Desktop para macOS.
 
 ## Limites
 
 - O gateway é sintético: nenhuma chamada ao Stripe acontece. Os webhooks do smoke são assinados com segredo local.
 - `src/pg-wire.mjs` atende a este exemplo e não tem TLS. Um produto real usa seu próprio driver.
-- "Hardening" confere a configuração dos containers. Não é varredura de vulnerabilidades.
+- "Hardening" confere a configuração dos containers. Não é varredura de vulnerabilidades, e `.local/deployment-evidence.json`
+  registra o que cada item do plano G6 de fato executou.
+- O runner de migrations executa cada arquivo em transação; `CREATE INDEX CONCURRENTLY` não é suportado.

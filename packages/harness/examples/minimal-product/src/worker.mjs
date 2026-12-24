@@ -8,8 +8,8 @@ let running = true, lastBeat = 0;
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { running = false; log('worker_stopping'); });
 
 async function handlePayment(tx, event) {
-  const { state } = await applyPaymentEvent(tx, paymentScope, event);
-  if (event.type !== 'subscription' || state !== 'applied') return;
+  const { statusChanged } = await applyPaymentEvent(tx, paymentScope, event);
+  if (event.type !== 'subscription' || !statusChanged) return;
   await outbox.enqueueProductEvent(tx, outboxScope, 'subscription:' + event.externalEventId,
     createProductEvent(eventContext, 'subscription_changed', { account_id: event.tenantId, outcome: event.status }));
 }

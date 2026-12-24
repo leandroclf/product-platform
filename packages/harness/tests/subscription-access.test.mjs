@@ -17,6 +17,9 @@ const ago = seconds => new Date(Date.now() - seconds * 1000);
 test('repeating an intent returns the same provider key; changing it fails', async () => {
   const first = await begin('i-repeat', 't-repeat'), second = await begin('i-repeat', 't-repeat');
   assert.deepEqual([first.created, second.created, first.idempotencyKey === second.idempotencyKey], [true, false, true]);
+  const long = await begin('i'.repeat(255), 't-repeat'); assert.ok(long.idempotencyKey.length <= 255);
+  const other = await run(tx => beginPurchase(tx, { ...scope, productId: 'other-product' }, { intentId: 'i-repeat', tenantId: 't-repeat', planId: 'pro' }));
+  assert.notEqual(other.idempotencyKey, first.idempotencyKey, 'products sharing a provider account must not share keys');
   await assert.rejects(() => begin('i-repeat', 't-other'), /identity collision/);
   await assert.rejects(() => begin('i-repeat', 't-repeat', 'enterprise'), /identity collision/);
 });

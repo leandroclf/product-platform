@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { PaymentInboxScope } from '../commerce/postgres-inbox.js';
 import { requireIdentifier, type SqlTransaction } from './transaction.js';
 
@@ -21,7 +22,7 @@ export async function beginPurchase(tx: SqlTransaction, scope: PaymentInboxScope
     ON CONFLICT DO NOTHING RETURNING intent_id`, [...args, ...values]);
   const row = (await tx.query(`SELECT tenant_id,plan_id,external_resource_id FROM product_purchase_intent_v1 WHERE ${scoped} AND intent_id=$5`, [...args, intent.intentId])).rows[0];
   if (row?.tenant_id !== intent.tenantId || row.plan_id !== intent.planId) throw new Error('purchase intent identity collision');
-  return { created: inserted.rows.length > 0, idempotencyKey: 'purchase:' + intent.intentId, externalResourceId: row.external_resource_id as string | null };
+  return { created: inserted.rows.length > 0, idempotencyKey: 'purchase:' + createHash('sha256').update(JSON.stringify([...args, intent.intentId])).digest('hex'), externalResourceId: row.external_resource_id as string | null };
 }
 
 /** Links the provider resource returned for this intent. A resource can never serve two intents. */

@@ -62,7 +62,7 @@ export class PostgresOutbox {
     const args = parameters(scope), token = randomUUID();
     const claimed = await withTransaction(this.pool, async tx => {
       const row = (await tx.query(`SELECT message_id,topic,payload,attempts FROM product_outbox_v1
-        WHERE ${scoped} AND state='pending' AND available_at<=clock_timestamp()
+        WHERE ${scoped} AND state='pending' AND available_at<=statement_timestamp()
         ORDER BY available_at,created_at,message_id LIMIT 1 FOR UPDATE SKIP LOCKED`, args)).rows[0];
       if (!row) return null;
       const attempts = safeInteger(row.attempts);
@@ -119,12 +119,11 @@ export class PostgresOutbox {
     });
   }
 
-  /** Aggregates only: no message, tenant or payload. */
-  async stats(scope: OutboxScope): Promise<{ pending: number; delivered: number; deadLetter: number; oldestPendingAgeSeconds: number | null }> {
-    const row = (await withTransaction(this.pool, tx => tx.query(`SELECT COUNT(*) FILTER (WHERE state='pending') AS pending,
-      COUNT(*) FILTER (WHERE state='delivered') AS delivered,COUNT(*) FILTER (WHERE state='dead_letter') AS dead_letter,
-      EXTRACT(EPOCH FROM clock_timestamp()-MIN(created_at) FILTER (WHERE state='pending')) AS age
-      FROM product_outbox_v1 WHERE ${scoped}`, parameters(scope)))).rows[0];
-    return { pending: safeInteger(row.pending), delivered: safeInteger(row.delivered), deadLetter: safeInteger(row.dead_letter), oldestPendingAgeSeconds: row.age === null ? null : Math.max(0, Number(row.age)) };
+  /** Aggregates only. Delivered messages are not counted: they accumulate until the product's retention removes them. */
+  async stats(scope: OutboxScope): Promise<{ pending: number; deadLetter: number; oldestPendingAgeSeconds: number | null }> {
+    const row = (await withTransaction(this.pool, tx => tx.query(`SELECT COUNT(*) AS pending,EXTRACT(EPOCH FROM clock_timestamp()-MIN(created_at)) AS age,
+      (SELECT COUNT(*) FROM product_outbox_v1 WHERE ${scoped} AND state='dead_letter') AS dead_letter
+      FROM product_outbox_v1 WHERE ${scoped} AND state='pending'`, parameters(scope)))).rows[0];
+    return { pending: safeInteger(row.pending), deadLetter: safeInteger(row.dead_letter), oldestPendingAgeSeconds: row.age === null ? null : Math.max(0, Number(row.age)) };
   }
 }

@@ -6,7 +6,7 @@ import { openDatabase } from './support/database.mjs';
 const scope = { productId: 'fixture-product', providerAccountId: 'fixture-account', gateway: 'stripe', environment: 'sandbox' };
 const at = second => new Date(Date.UTC(2026, 9, 25, 12, 0, second)).toISOString();
 let db, pool, sequence = 0;
-before(async () => { db = await openDatabase(['001_payment_inbox.sql', '002_financial_records.sql']); pool = db.pool(); });
+before(async () => { db = await openDatabase(['001_payment_inbox.sql', '002_financial_records.sql', '004_outbox.sql', '006_refund_reversal.sql']); pool = db.pool(); });
 after(() => db.destroy());
 
 const event = (resource, action, extra = {}) => {
@@ -21,7 +21,7 @@ const summary = tenant => withTransaction(pool, tx => ledgerSummary(tx, scope, t
 
 test('one payment is posted once even when distinct events report it', async () => {
   const first = event('pi_once', 'payment_intent.succeeded');
-  assert.deepEqual(await apply(first), { state: 'applied', posted: { kind: 'payment', amountMinor: 1000 } });
+  assert.deepEqual(await apply(first), { state: 'applied', statusChanged: true, posted: { kind: 'payment', amountMinor: 1000 } });
   assert.equal((await apply(first)).posted, null);
   assert.equal((await apply(event('pi_once', 'payment_intent.succeeded'))).posted, null);
   assert.equal((await apply(event('pi_once', 'invoice.paid'))).posted, null);
@@ -84,7 +84,7 @@ test('a same-second conflict keeps the restrictive status until reconciled', asy
   assert.equal((await apply(subscription('sub_tie', 'active', 10))).state, 'conflict');
   assert.equal((await state('sub_tie')).status, 'past_due');
   const pending = await withTransaction(pool, tx => listPendingReconciliation(tx, scope));
-  assert.deepEqual(pending, [{ resourceId: 'sub_tie', type: 'subscription', tenantId: 'tenant-a' }]);
+  assert.deepEqual(pending, [{ resourceId: 'sub_tie', type: 'subscription', tenantId: 'tenant-a', lastOccurredAt: at(10) }]);
   await withTransaction(pool, tx => reconcilePaymentState(tx, scope, 'sub_tie', { type: 'subscription', tenantId: 'tenant-a', status: 'active', observedAt: at(11) }));
   const row = await state('sub_tie');
   assert.deepEqual([row.status, row.needs_reconciliation], ['active', false]);
@@ -131,6 +131,73 @@ test('summaries never add currencies or other tenants together', async () => {
   await apply(event('pi_brl', 'payment_intent.succeeded', { tenantId })); await apply(event('pi_usd', 'payment_intent.succeeded', { tenantId, currency: 'USD', amountMinor: 7 }));
   assert.deepEqual((await summary(tenantId)).map(x => [x.currency, x.paidMinor]), [['BRL', 1000], ['USD', 7]]);
   assert.deepEqual(await summary('tenant-empty'), []);
+});
+const reconcile = (resource, status, observedAt, extra = {}) => withTransaction(pool, tx => reconcilePaymentState(tx, scope, resource, { type: 'subscription', tenantId: 'tenant-a', status, observedAt, ...extra }));
+test('a cancellation in the same second as the snapshot is not lost', async () => {
+  await apply(subscription('sub_ms', 'past_due', 1));
+  await reconcile('sub_ms', 'active', '2026-10-25T12:00:10.500Z');
+  assert.deepEqual(await apply(subscription('sub_ms', 'canceled', 10)), { state: 'conflict', statusChanged: true, posted: null });
+  assert.equal((await state('sub_ms')).status, 'canceled');
+});
+test('a divergent event slightly older than a snapshot asks for reconciliation', async () => {
+  // A local clock ahead of the provider makes a newer event look older.
+  await apply(subscription('sub_skew', 'past_due', 1)); await reconcile('sub_skew', 'active', at(40));
+  assert.equal((await apply(subscription('sub_skew', 'canceled', 20))).state, 'stale');
+  assert.equal((await state('sub_skew')).needs_reconciliation, true);
+});
+test('a snapshot from the same second as a divergent event decides nothing', async () => {
+  await apply(subscription('sub_same', 'past_due', 10)); await apply(subscription('sub_same', 'active', 10));
+  await reconcile('sub_same', 'active', '2026-10-25T12:00:10.900Z');
+  const row = await state('sub_same');
+  assert.deepEqual([row.status, row.needs_reconciliation], ['past_due', true]);
+});
+test('activation in the same second as creation grants access in any order', async () => {
+  await apply(subscription('sub_new1', 'pending', 10)); await apply(subscription('sub_new1', 'active', 10));
+  await apply(subscription('sub_new2', 'active', 10)); await apply(subscription('sub_new2', 'pending', 10));
+  for (const resource of ['sub_new1', 'sub_new2']) { const row = await state(resource); assert.deepEqual([row.status, row.needs_reconciliation], ['active', false], resource); }
+});
+test('a failed refund returns the money and the paid status in any arrival order', async () => {
+  const refund = resource => event(resource, 'charge.refunded', { status: 'refunded', occurredAt: at(10) });
+  const failed = resource => event(resource, 'refund.failed', { status: 'paid', occurredAt: at(20) });
+  await apply(event('pi_f1', 'payment_intent.succeeded')); await apply(refund('pi_f1'));
+  assert.deepEqual((await apply(failed('pi_f1'))).posted, { kind: 'refund_reversal', amountMinor: 1000 });
+  await apply(event('pi_f2', 'payment_intent.succeeded')); await apply(failed('pi_f2')); await apply(refund('pi_f2'));
+  for (const resource of ['pi_f1', 'pi_f2']) {
+    assert.equal((await entries(resource)).reduce((sum, [, amount]) => sum + amount, 0), 1000, resource);
+    const row = await state(resource); assert.deepEqual([row.status, row.needs_reconciliation], ['paid', false], resource);
+  }
+});
+test('a refund after a failed one is flagged because the cumulative amount is ambiguous', async () => {
+  await apply(event('pi_f3', 'payment_intent.succeeded')); await apply(event('pi_f3', 'charge.refunded', { amountMinor: 300, occurredAt: at(10) }));
+  await apply(event('pi_f3', 'refund.failed', { amountMinor: 300, occurredAt: at(20) })); await apply(event('pi_f3', 'charge.refunded', { amountMinor: 300, occurredAt: at(30) }));
+  assert.equal((await state('pi_f3')).needs_reconciliation, true);
+});
+test('opposite unsettled movements do not look settled', async () => {
+  const tenantId = 'tenant-offset', move = (action, extra) => apply(event('pi_offset', action, { tenantId, ...extra }));
+  await move('payment_intent.succeeded'); await move('charge.dispute.funds_withdrawn', { status: 'unknown' }); await move('charge.dispute.funds_reinstated', { status: 'unknown' });
+  await withTransaction(pool, tx => recordSettlement(tx, scope, { balanceTransactionId: 'txn_offset', externalResourceId: 'pi_offset', currency: 'BRL', grossMinor: 1000, feeMinor: 50, taxMinor: 0, netMinor: 950, availableAt: at(0) }));
+  const [total] = await summary(tenantId);
+  assert.deepEqual([total.coverage, total.feeMinor], ['partial', null]);
+});
+test('a settlement in another currency does not enter this currency total', async () => {
+  const tenantId = 'tenant-convert', settle = (id, resource, gross) => withTransaction(pool, tx => recordSettlement(tx, scope, { balanceTransactionId: id, externalResourceId: resource, currency: 'BRL', grossMinor: gross, feeMinor: 10, taxMinor: 0, netMinor: gross - 10, availableAt: at(0) }));
+  await apply(event('pi_c1', 'payment_intent.succeeded', { tenantId })); await apply(event('pi_c2', 'payment_intent.succeeded', { tenantId, currency: 'USD' }));
+  await settle('txn_c1', 'pi_c1', 1000); await settle('txn_c2', 'pi_c2', 5000);
+  const [brl, usd] = await summary(tenantId);
+  assert.deepEqual([brl.coverage, brl.feeMinor, brl.settledNetMinor], ['complete', 10, 990]); assert.deepEqual([usd.coverage, usd.feeMinor], ['partial', null]);
+});
+test('a ledger resource never mixes tenants, even without a state row', async () => {
+  await apply(event('pi_mix', 'charge.dispute.funds_withdrawn', { status: 'unknown' }));
+  await assert.rejects(() => apply(event('pi_mix', 'payment_intent.succeeded', { tenantId: 'tenant-b' })), /another tenant/);
+});
+test('raw provider statuses are refused', async () => {
+  await assert.rejects(() => reconcile('sub_raw', 'trialing', at(1)), /invalid subscription status/);
+  await assert.rejects(() => db.query("INSERT INTO product_payment_state_v1 SELECT product_id,gateway,provider_account_id,environment,'sub_raw2',tenant_id,'subscription','trialing',now(),now() FROM product_payment_state_v1 LIMIT 1"));
+});
+test('pending reconciliation can be paged past resources that stay pending', async () => {
+  const list = options => withTransaction(pool, tx => listPendingReconciliation(tx, scope, options)), all = await list();
+  assert.ok(all.length >= 3); const [first] = await list({ limit: 1 });
+  assert.deepEqual([first, ...await list({ after: first })], all);
 });
 const gateway = value => ({ name: 'stripe', verifyWebhook: async () => true, normalizeWebhook: async () => value });
 const input = { rawBody: 'synthetic', headers: new Headers(), url: new URL('https://example.invalid') };

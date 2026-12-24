@@ -68,12 +68,12 @@ async function metrics() {
   const labels = { product_id: outboxScope.productId, environment }, [payments, messages] = [await inbox.stats(paymentScope), await outbox.stats(outboxScope)];
   const { rows: [row] } = await pool.query(`SELECT (SELECT COUNT(*) FROM product_payment_state_v1 WHERE needs_reconciliation) AS reconcile,
     (SELECT EXTRACT(EPOCH FROM clock_timestamp()-MAX(beat_at)) FROM app_worker_heartbeat) AS beat`);
-  const queue = (name, stats, done) => [
-    ...[['pending', stats.pending], ['done', done], ['dead_letter', stats.deadLetter]].map(([state, value]) => ({ name: 'product_queue_messages', help: 'Messages by queue and state', type: 'gauge', value, labels: { ...labels, queue: name, state } })),
+  const queue = (name, stats) => [
+    ...[['pending', stats.pending], ['dead_letter', stats.deadLetter]].map(([state, value]) => ({ name: 'product_queue_messages', help: 'Messages by queue and state', type: 'gauge', value, labels: { ...labels, queue: name, state } })),
     { name: 'product_queue_oldest_pending_age_seconds', help: 'Age of the oldest pending message', type: 'gauge', value: stats.oldestPendingAgeSeconds, labels: { ...labels, queue: name } },
   ];
   return renderMetrics([
-    ...queue('payment_inbox', payments, payments.processed), ...queue('outbox', messages, messages.delivered),
+    ...queue('payment_inbox', payments), ...queue('outbox', messages),
     { name: 'product_payment_reconciliation_pending', help: 'Payment resources awaiting reconciliation', type: 'gauge', value: Number(row.reconcile), labels },
     { name: 'product_worker_heartbeat_age_seconds', help: 'Seconds since the worker last reported', type: 'gauge', value: row.beat === null ? null : Number(row.beat), labels },
     { name: 'product_release_info', help: 'Running release', type: 'gauge', value: 1, labels: { ...labels, release_sha: release.sha } },
@@ -99,8 +99,8 @@ const routes = {
     const { tenant_id: tenantId } = await requireTenant(request), body = await readJson(request);
     if (!plans.get(body.planId)) reject(400, 'unknown_plan');
     // Intent identities belong to the tenant, so one tenant cannot probe or block another's.
-    const intentId = tenantId + ':' + identifier(body.intentId, 'intent_id');
-    const intent = await withTransaction(pool, tx => beginPurchase(tx, paymentScope, { intentId: identifier(intentId, 'intent_id'), tenantId, planId: body.planId }))
+    const intentId = 'intent-' + sha256(JSON.stringify([tenantId, identifier(body.intentId, 'intent_id')]));
+    const intent = await withTransaction(pool, tx => beginPurchase(tx, paymentScope, { intentId, tenantId, planId: body.planId }))
       .catch(error => /collision/.test(error.message) ? reject(409, 'intent_conflict') : Promise.reject(error));
     if (intent.externalResourceId) return [200, { subscriptionId: intent.externalResourceId }];
     const { id } = await gateway.createSubscription({ idempotencyKey: intent.idempotencyKey });
