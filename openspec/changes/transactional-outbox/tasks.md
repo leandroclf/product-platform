@@ -1,5 +1,6 @@
 # Tarefas
 
-- [ ] Migration `004_outbox.sql`.
-- [ ] `PostgresOutbox`: `enqueue`, `enqueueProductEvent`, `deliverNext`, `replay`, `stats`.
-- [ ] Testes: atomicidade, lease perdido, queda, dead-letter, replay, dois workers concorrentes.
+- [x] Migration `004_outbox.sql`.
+- [x] `PostgresOutbox`: `enqueue`, `enqueueProductEvent`, `deliverNext`, `replay`, `stats`.
+- [x] Testes em PostgreSQL 16.16: atomicidade, lease perdido, queda, dead-letter, replay e quatro workers concorrentes.
+      Sem typecheck.
