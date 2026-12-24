@@ -25,7 +25,7 @@ const perMonth = offer => offer.interval === 'month' ? ' por mês' : offer.inter
 async function drawOffers(subscribed) {
   const { offers } = await api('GET', '/offers');
   $('offer-list').replaceChildren(...offers.map(offer => {
-    const blocked = subscribed && offer.mode === 'subscription', name = names[offer.planId] ?? offer.planId;
+    const blocked = subscribed, name = names[offer.planId] ?? offer.planId;
     const button = el('button', { textContent: blocked ? 'Você já tem assinatura' : me ? 'Comprar' : 'Criar conta e comprar', disabled: blocked });
     button.setAttribute('aria-label', button.textContent + ': ' + name);
     button.addEventListener('click', () => busy(button, () => buy(offer.planId)).catch(fail));
@@ -66,7 +66,7 @@ async function showKey(key) { $('secret-value').textContent = key; $('secret').s
 async function drawAccess() {
   const access = await api('GET', '/access');
   $('plan').textContent = access.allowed ? 'Plano ' + (names[access.planId] ?? access.planId) : 'Sem plano ativo';
-  $('usage').textContent = access.allowed ? access.usage.reports + (access.usage.limit === null ? ' relatórios neste mês' : ' de ' + access.usage.limit + ' relatórios neste mês')
+  $('usage').textContent = access.allowed ? (access.usage.limit === null ? access.usage.reports + (access.usage.reports === 1 ? ' relatório' : ' relatórios') : access.usage.reports + ' de ' + access.usage.limit + ' relatórios') + ' neste mês'
     : { not_confirmed: 'Pagamento ainda não confirmado.', inactive: 'Seu acesso foi encerrado.', grace_expired: 'O pagamento está pendente há mais tempo que o permitido.' }[access.reason] ?? 'Escolha um plano para começar.';
   if (access.reason === 'grace_period') say('Não conseguimos cobrar sua assinatura. Regularize até ' + day(access.graceEndsAt) + ' para não perder o acesso.', 'bad');
   return access;
