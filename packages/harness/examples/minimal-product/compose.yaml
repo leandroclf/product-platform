@@ -15,6 +15,10 @@ x-app: &app
 
 x-env: &env
   APP_ENVIRONMENT: sandbox
+  PAYMENT_SIMULATOR: "on"
+  PUBLIC_ORIGIN: "http://127.0.0.1:${APP_PORT:-18190}"
+  # Short so that the smoke test can prove the recovery of a lost webhook. The default is 600.
+  CHECKOUT_VERIFY_SECONDS: "3"
   DATABASE_URL: postgres://app_runtime@postgres:5432/app
   RUNTIME_PASSWORD_FILE: /run/secrets/runtime_password
 

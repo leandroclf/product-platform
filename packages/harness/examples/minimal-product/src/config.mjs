@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { StaticPlanCatalog } from '@leandroclf/product-platform-harness';
+import { StaticOfferCatalog, StaticPlanCatalog } from '@leandroclf/product-platform-harness';
 import { parseDatabaseUrl, Pool } from './pg-wire.mjs';
 
 export const required = name => {
@@ -23,7 +23,16 @@ export const graceSeconds = 3 * 86_400;
 export const plans = new StaticPlanCatalog([
   { id: 'starter', capabilities: { reports: 3 } },
   { id: 'pro', capabilities: { reports: null } },
+  { id: 'pack', capabilities: { reports: 5 } },
 ]);
+// Fictitious prices. Taking an offer off sale keeps the plan above for whoever already bought it.
+export const offers = new StaticOfferCatalog([
+  { planId: 'starter', mode: 'subscription', priceId: 'price_sim_starter', amountMinor: 4900, currency: 'BRL', interval: 'month', onSale: true },
+  { planId: 'pro', mode: 'subscription', priceId: 'price_sim_pro', amountMinor: 14900, currency: 'BRL', interval: 'month', onSale: true },
+  { planId: 'pack', mode: 'payment', priceId: 'price_sim_pack', amountMinor: 1900, currency: 'BRL', onSale: true },
+]);
+export const publicOrigin = process.env.PUBLIC_ORIGIN ?? 'http://127.0.0.1:18190';
+export const verifyAfterSeconds = Number(process.env.CHECKOUT_VERIFY_SECONDS ?? 600);
 export const release = {
   sha: required('RELEASE_SHA'),
   artifact: JSON.parse(readFileSync(new URL('../vendor/artifact.json', import.meta.url), 'utf8')),

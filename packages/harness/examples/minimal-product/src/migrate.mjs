@@ -17,7 +17,7 @@ try {
   }
   // The runtime role owns nothing and cannot delete. Tables are listed one by one so that a new table starts without
   // write access; ledger and replay audit are append-only.
-  const mutable = ['product_payment_inbox_v1', 'product_payment_state_v1', 'product_purchase_intent_v1', 'product_outbox_v1', 'product_usage_counter_v1', 'product_usage_reservation_v1', 'app_worker_heartbeat'];
+  const mutable = ['product_payment_inbox_v1', 'product_payment_state_v1', 'product_purchase_intent_v1', 'product_checkout_v1', 'app_sim_object', 'product_outbox_v1', 'product_usage_counter_v1', 'product_usage_reservation_v1', 'app_worker_heartbeat'];
   const appendOnly = ['product_ledger_entry_v1', 'product_ledger_settlement_v1', 'product_payment_inbox_replay_v1', 'product_outbox_replay_v1', 'app_tenant', 'app_report', 'app_received_event', 'app_limit_notice'];
   const password = secret('RUNTIME_PASSWORD');
   if (!/^[0-9a-f]+$/.test(password)) throw new Error('runtime password must be hexadecimal');

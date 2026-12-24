@@ -32,43 +32,69 @@ export async function smoke(localDir, port) {
   const received = async event => (await call('GET', '/admin/received', { key: admin })).body.events.find(x => x.account === tenantId && x.event === event)?.total ?? 0;
 
   await step('unauthenticated calls are refused', async () => {
-    for (const [method, path] of [['GET', '/access'], ['GET', '/finance'], ['POST', '/reports'], ['POST', '/admin/tenants'], ['POST', '/receiver/events'], ['GET', '/admin/received']]) assert.equal((await call(method, path, { body: method === 'POST' ? {} : undefined })).status, 401, path);
+    for (const [method, path] of [['GET', '/access'], ['GET', '/finance'], ['POST', '/reports'], ['POST', '/checkout'], ['POST', '/portal'], ['POST', '/admin/tenants'], ['POST', '/receiver/events'], ['GET', '/admin/received']]) assert.equal((await call(method, path, { body: method === 'POST' ? {} : undefined })).status, 401, path);
   });
   await step('tenant is created once', async () => {
     const created = await call('POST', '/admin/tenants', { key: admin, body: { tenantId } });
     assert.equal(created.status, 201); ({ apiKey: key, customerId: customer } = created.body);
     assert.equal((await call('POST', '/admin/tenants', { key: admin, body: { tenantId } })).status, 409);
   });
-  await step('purchase is idempotent and grants nothing by itself', async () => {
-    const first = await call('POST', '/purchases', { key, body: { intentId: 'p1', planId: 'starter' } }), second = await call('POST', '/purchases', { key, body: { intentId: 'p1', planId: 'starter' } });
-    assert.deepEqual([first.status, second.status], [201, 200]); assert.equal(first.body.subscriptionId, second.body.subscriptionId);
-    subscriptionId = first.body.subscriptionId;
-    assert.equal((await call('POST', '/purchases', { key, body: { intentId: 'p1', planId: 'pro' } })).status, 409);
+  const buy = async (as, intentId, planId, extra = {}) => { const r = await call('POST', '/checkout', { key: as, body: { intentId, planId, ...extra } }); return { ...r, session: r.body.url && new URL(r.body.url).searchParams.get('session') }; };
+  const finish = (session, outcome, extra = {}) => call('POST', '/simulator/checkout', { body: { session, outcome, ...extra } });
+  const newTenant = async name => (await call('POST', '/admin/tenants', { key: admin, body: { tenantId: name + '-' + run } })).body.apiKey;
+  const accessOf = async as => (await call('GET', '/access', { key: as })).body;
+  let session;
+  await step('checkout is idempotent and grants nothing by itself', async () => {
+    assert.deepEqual((await call('GET', '/offers')).body.offers.map(x => x.planId), ['starter', 'pro', 'pack']);
+    const first = await buy(key, 'p1', 'starter'), second = await buy(key, 'p1', 'starter');
+    assert.deepEqual([first.status, second.status], [201, 200]); assert.equal(first.session, second.session); session = first.session;
+    assert.equal((await buy(key, 'p1', 'pro')).status, 409); assert.equal((await buy(key, 'p2', 'nope')).body.error, 'offer_unavailable');
     assert.equal((await access()).reason, 'not_confirmed'); assert.equal((await call('POST', '/reports', { key, body: { reportId: 'r0' } })).status, 402);
+  });
+  await step('an open checkout can be replaced but never doubled', async () => {
+    assert.equal((await buy(key, 'p3', 'pro')).body.state, 'checkout_in_progress');
+    const replaced = await buy(key, 'p3', 'pro', { replace: true }); assert.equal(replaced.status, 201);
+    assert.equal((await finish(session, 'paid')).status, 409, 'expired session cannot be paid');
+    session = (await buy(key, 'p4', 'starter', { replace: true })).session;
+  });
+  await step('paying grants access once and blocks a second subscription', async () => {
+    const paid = await finish(session, 'paid'); assert.equal(paid.status, 200); assert.ok(paid.body.delivered.every(x => x.status === 200), JSON.stringify(paid.body));
+    assert.equal((await finish(session, 'paid')).status, 409); assert.equal((await buy(key, 'p5', 'pro')).body.state, 'subscription_exists');
+    await eventually(async () => (await access()).allowed, 'access'); assert.equal((await access()).planId, 'starter');
+    const portal = await call('POST', '/portal', { key }); subscriptionId = (await call('POST', '/simulator/portal', { body: { session: new URL(portal.body.url).searchParams.get('session') } })).body.subscriptions[0].id;
+    await eventually(async () => (await totals())?.paidMinor === 4900, 'subscription payment');
   });
   await step('forged and unknown webhooks are refused', async () => {
     const object = { id: subscriptionId, customer, status: 'active' };
     assert.equal((await webhook('evt_forged_' + run, 'customer.subscription.updated', object, { key: 'x'.repeat(64) })).status, 400);
     assert.equal((await webhook('evt_unknown_' + run, 'customer.subscription.updated', { ...object, customer: 'cus_other' })).status, 422);
+    assert.equal((await webhook('evt_cs_' + run, 'checkout.session.completed', { id: 'cs_x', client_reference_id: 'intent-x', customer, mode: 'payment', status: 'complete', payment_status: 'paid', payment_intent: 'pi_x' })).status, 422);
   });
-  await step('confirmed subscription grants access once', async () => {
-    const send = () => webhook('evt_sub_' + run, 'customer.subscription.updated', { id: subscriptionId, customer, status: 'active' }, { created: now - 60 });
-    assert.equal((await send()).body.result, 'accepted'); assert.equal((await send()).body.result, 'duplicate');
-    await eventually(async () => (await access()).allowed, 'access'); assert.equal((await access()).planId, 'starter');
+  await step('a purchase whose webhook was lost is recovered', async () => {
+    const other = await newTenant('lost'), { session: lost } = await buy(other, 'p1', 'pack');
+    await finish(lost, 'paid', { deliver: false }); assert.equal((await accessOf(other)).allowed, false);
+    await eventually(async () => (await accessOf(other)).allowed, 'checkout verification'); assert.equal((await accessOf(other)).planId, 'pack');
+  });
+  await step('an asynchronous payment grants access only when confirmed', async () => {
+    const other = await newTenant('async'), { session: slow } = await buy(other, 'p1', 'pro');
+    await finish(slow, 'pending'); await new Promise(resolve => setTimeout(resolve, 1500)); assert.equal((await accessOf(other)).reason, 'not_confirmed');
+    await finish(slow, 'confirm'); await eventually(async () => (await accessOf(other)).allowed, 'asynchronous payment');
+    const failed = await newTenant('fail'), { session: bad } = await buy(failed, 'p1', 'pack');
+    await finish(bad, 'pending'); await finish(bad, 'fail'); assert.equal((await buy(failed, 'p1', 'pack')).body.state, 'failed'); assert.equal((await accessOf(failed)).allowed, false);
   });
   await step('payment and out-of-order refunds reach the ledger exactly', async () => {
     const pi = 'pi_' + run, charge = { id: 'ch_' + run, customer, payment_intent: pi, status: 'succeeded', amount: 9900, currency: 'brl' };
     await webhook('evt_pay_' + run, 'payment_intent.succeeded', { id: pi, customer, status: 'succeeded', amount: 9900, amount_received: 9900, currency: 'brl' });
     await webhook('evt_ref2_' + run, 'charge.refunded', { ...charge, amount_refunded: 2500, refunded: false }); await webhook('evt_ref1_' + run, 'charge.refunded', { ...charge, amount_refunded: 1000, refunded: false });
-    await eventually(async () => { const t = await totals(); return t?.paidMinor === 9900 && t.refundedMinor === 2500; }, 'ledger');
-    const total = await totals(); assert.equal(total.confirmedNetMinor, 7400); assert.equal(total.feeMinor, null); assert.equal(total.coverage, 'partial');
+    await eventually(async () => { const t = await totals(); return t?.paidMinor === 14800 && t.refundedMinor === 2500; }, 'ledger');
+    const total = await totals(); assert.equal(total.confirmedNetMinor, 12300); assert.equal(total.feeMinor, null); assert.equal(total.coverage, 'partial');
   });
   await step('refund failures and disputes without a customer reach the tenant of the payment', async () => {
     const pi = 'pi_' + run, movement = { payment_intent: pi, charge: 'ch_' + run, currency: 'brl' };
     assert.equal((await webhook('evt_reffail_' + run, 'refund.failed', { ...movement, id: 're_' + run, status: 'failed', amount: 500 })).status, 200);
     assert.equal((await webhook('evt_disp_' + run, 'charge.dispute.funds_withdrawn', { ...movement, id: 'dp_' + run, status: 'needs_response', amount: 700 })).status, 200);
     await eventually(async () => { const t = await totals(); return t.refundedMinor === 2000 && t.disputedMinor === 700; }, 'refund failure and dispute');
-    assert.equal((await totals()).confirmedNetMinor, 7200);
+    assert.equal((await totals()).confirmedNetMinor, 12100);
     assert.equal((await webhook('evt_nopay_' + run, 'refund.failed', { ...movement, payment_intent: 'pi_other_' + run, id: 're_x' + run, amount: 1 })).status, 422);
   });
   await step('report is created once and its event is delivered once', async () => {
@@ -89,7 +115,7 @@ export async function smoke(localDir, port) {
     assert.ok(!body.includes(run), 'metrics leaked an identity');
   });
   await step('cancellation removes access and an older event does not restore it', async () => {
-    await webhook('evt_cancel_' + run, 'customer.subscription.deleted', { id: subscriptionId, customer, status: 'canceled' }, { created: now - 10 });
+    await webhook('evt_cancel_' + run, 'customer.subscription.deleted', { id: subscriptionId, customer, status: 'canceled' }, { created: now + 60 });
     await eventually(async () => !(await access()).allowed, 'cancellation');
     await webhook('evt_late_' + run, 'customer.subscription.updated', { id: subscriptionId, customer, status: 'active' }, { created: now - 30 });
     await new Promise(resolve => setTimeout(resolve, 1500)); assert.equal((await access()).reason, 'inactive');

@@ -1,19 +1,18 @@
 import http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
-  beginPurchase, bindPurchase, commitUsage, createProductEvent, ledgerSummary, monthlyPeriod, PostgresOutbox, PostgresPaymentInbox,
-  readUsage, renderMetrics, requireIdentifier, reserveUsage, resolveAccess, StripeAdapter, validateProductEvent, withTransaction,
+  applyCheckoutEvent, assertReturnUrl, beginCheckout, commitUsage, countOverdueCheckouts, createProductEvent, ledgerSummary, monthlyPeriod, PostgresOutbox, PostgresPaymentInbox,
+  readUsage, recordCheckout, renderMetrics, requireIdentifier, reserveUsage, resolveAccess, StripeAdapter, StripeCheckout, validateProductEvent, withTransaction,
 } from '@leandroclf/product-platform-harness';
-import { environment, errorCode, eventContext, graceSeconds, log, openPool, outboxScope, paymentScope, plans, release, secret } from './config.mjs';
+import { environment, errorCode, eventContext, graceSeconds, log, offers, openPool, outboxScope, paymentScope, plans, publicOrigin, release, secret, verifyAfterSeconds } from './config.mjs';
 import { migrations } from './migrations.mjs';
+import { Simulator, SimulatorError } from './simulator.mjs';
 
 const pool = openPool(), inbox = new PostgresPaymentInbox(pool), outbox = new PostgresOutbox(pool);
 const adminKey = secret('ADMIN_KEY'), receiverKey = secret('RECEIVER_KEY');
-const stripe = new StripeAdapter('synthetic-no-remote-calls', secret('WEBHOOK_SECRET'));
+const stripe = new StripeAdapter('synthetic-no-remote-calls', secret('WEBHOOK_SECRET')), checkoutEvents = new StripeCheckout('synthetic-no-remote-calls', stripe);
+const provider = new Simulator(pool, { webhookSecret: secret('WEBHOOK_SECRET'), webhookUrl: 'http://127.0.0.1:8080/webhooks/stripe', publicOrigin });
 const sha256 = value => createHash('sha256').update(value).digest('hex');
-
-// Deterministic stand-in for the provider: the same purchase key always yields the same subscription.
-const gateway = { createSubscription: async ({ idempotencyKey }) => ({ id: 'sub_local_' + sha256(idempotencyKey).slice(0, 24) }) };
 
 class HttpError extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
 const reject = (status, code) => { throw new HttpError(status, code); };
@@ -57,6 +56,28 @@ async function webhookTenant(object) {
   return reject(422, 'unknown_customer');
 }
 
+/** Intent identities belong to the tenant, so one tenant cannot probe or block another's. */
+const tenantIntent = (tenantId, value) => 'intent-' + sha256(JSON.stringify([tenantId, identifier(value, 'intent_id')]));
+const applyCheckout = (tenantId, event) => withTransaction(pool, tx => applyCheckoutEvent(tx, paymentScope, tenantId, event));
+
+async function startCheckout(tenant, body) {
+  let offer;
+  try { offer = offers.requireForSale(String(body.planId)); } catch { reject(400, 'offer_unavailable'); }
+  const intentId = tenantIntent(tenant.tenant_id, body.intentId), back = outcome => assertReturnUrl(publicOrigin + '/?checkout=' + outcome, [publicOrigin]);
+  const begin = () => withTransaction(pool, tx => beginCheckout(tx, paymentScope, { intentId, tenantId: tenant.tenant_id, offer, successUrl: back('success'), cancelUrl: back('canceled') }))
+    .catch(error => /collision/.test(error.message) ? reject(409, 'intent_conflict') : Promise.reject(error));
+  let decision = await begin();
+  if (decision.state === 'checkout_in_progress' && body.replace === true && decision.sessionId) {
+    // The provider decides: a session paid in the meantime cannot be expired and stays in force.
+    await applyCheckout(tenant.tenant_id, await provider.expireSession(decision.sessionId));
+    decision = await begin();
+  }
+  if (decision.state !== 'create') return [{ open: 200, completed: 200, verifying: 202 }[decision.state] ?? 409, { state: decision.state, ...(decision.state === 'open' || decision.state === 'checkout_in_progress' ? { url: decision.url } : {}) }];
+  const { state, attempt, ...request } = decision, session = await provider.createSession({ ...request, intentId, customerExternalId: tenant.customer_id });
+  await withTransaction(pool, tx => recordCheckout(tx, paymentScope, { intentId, attempt, sessionId: session.id, url: session.url, verifyAfterSeconds }));
+  return [201, { state: 'open', url: session.url }];
+}
+
 const reportLimit = planId => {
   const plan = plans.get(planId);
   // A plan removed from the catalog must not become unlimited.
@@ -68,6 +89,7 @@ async function metrics() {
   const labels = { product_id: outboxScope.productId, environment }, [payments, messages] = [await inbox.stats(paymentScope), await outbox.stats(outboxScope)];
   const { rows: [row] } = await pool.query(`SELECT (SELECT COUNT(*) FROM product_payment_state_v1 WHERE needs_reconciliation) AS reconcile,
     (SELECT EXTRACT(EPOCH FROM clock_timestamp()-MAX(beat_at)) FROM app_worker_heartbeat) AS beat`);
+  const overdue = await withTransaction(pool, tx => countOverdueCheckouts(tx, paymentScope));
   const queue = (name, stats) => [
     ...[['pending', stats.pending], ['dead_letter', stats.deadLetter]].map(([state, value]) => ({ name: 'product_queue_messages', help: 'Messages by queue and state', type: 'gauge', value, labels: { ...labels, queue: name, state } })),
     { name: 'product_queue_oldest_pending_age_seconds', help: 'Age of the oldest pending message', type: 'gauge', value: stats.oldestPendingAgeSeconds, labels: { ...labels, queue: name } },
@@ -75,6 +97,7 @@ async function metrics() {
   return renderMetrics([
     ...queue('payment_inbox', payments), ...queue('outbox', messages),
     { name: 'product_payment_reconciliation_pending', help: 'Payment resources awaiting reconciliation', type: 'gauge', value: Number(row.reconcile), labels },
+    { name: 'product_checkout_overdue', help: 'Checkout sessions past their deadline without a known outcome', type: 'gauge', value: overdue, labels },
     { name: 'product_worker_heartbeat_age_seconds', help: 'Seconds since the worker last reported', type: 'gauge', value: row.beat === null ? null : Number(row.beat), labels },
     { name: 'product_release_info', help: 'Running release', type: 'gauge', value: 1, labels: { ...labels, release_sha: release.sha } },
   ]);
@@ -91,22 +114,28 @@ const routes = {
   },
   'POST /admin/tenants': async request => {
     requireKey(request, adminKey);
-    const tenantId = identifier((await readJson(request)).tenantId, 'tenant_id'), apiKey = randomBytes(32).toString('hex'), customerId = 'cus_local_' + sha256(tenantId).slice(0, 24);
+    const tenantId = identifier((await readJson(request)).tenantId, 'tenant_id'), apiKey = randomBytes(32).toString('hex');
+    const { id: customerId } = await provider.createCustomer({ idempotencyKey: 'customer:' + sha256(tenantId), reference: tenantId });
     const { rows } = await pool.query('INSERT INTO app_tenant (tenant_id,api_key_sha256,customer_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING tenant_id', [tenantId, sha256(apiKey), customerId]);
     return rows.length ? [201, { tenantId, apiKey, customerId }] : reject(409, 'tenant_exists');
   },
-  'POST /purchases': async request => {
-    const { tenant_id: tenantId } = await requireTenant(request), body = await readJson(request);
-    if (!plans.get(body.planId)) reject(400, 'unknown_plan');
-    // Intent identities belong to the tenant, so one tenant cannot probe or block another's.
-    const intentId = 'intent-' + sha256(JSON.stringify([tenantId, identifier(body.intentId, 'intent_id')]));
-    const intent = await withTransaction(pool, tx => beginPurchase(tx, paymentScope, { intentId, tenantId, planId: body.planId }))
-      .catch(error => /collision/.test(error.message) ? reject(409, 'intent_conflict') : Promise.reject(error));
-    if (intent.externalResourceId) return [200, { subscriptionId: intent.externalResourceId }];
-    const { id } = await gateway.createSubscription({ idempotencyKey: intent.idempotencyKey });
-    await withTransaction(pool, tx => bindPurchase(tx, paymentScope, intentId, id));
-    return [201, { subscriptionId: id }];
+  'GET /offers': async () => [200, { offers: offers.forSale().map(({ planId, mode, amountMinor, currency, interval }) => ({ planId, mode, amountMinor, currency, interval, reports: plans.get(planId).capabilities.reports })) }],
+  'POST /checkout': async request => startCheckout(await requireTenant(request), await readJson(request)),
+  'POST /portal': async request => {
+    const { customer_id: customerExternalId } = await requireTenant(request);
+    return [201, await provider.createPortalSession({ customerExternalId, returnUrl: publicOrigin + '/', configurationId: 'local' })];
   },
+  // The unguessable session id is the credential, as in the provider's hosted pages.
+  'POST /simulator/checkout': async request => {
+    const { session, outcome, deliver } = await readJson(request), { state } = await provider.get('session', session);
+    const offer = offers.byPrice(state.request.priceId);
+    return [200, await provider.complete(session, outcome, { amountMinor: offer.amountMinor, currency: offer.currency, deliver: deliver !== false })];
+  },
+  'POST /simulator/portal/cancel': async request => {
+    const { session, subscriptionId, deliver } = await readJson(request);
+    return [200, await provider.cancelSubscription(session, subscriptionId, { deliver: deliver !== false })];
+  },
+  'POST /simulator/portal': async request => [200, await provider.portal((await readJson(request)).session)],
   'GET /access': async request => {
     const { tenant_id: tenantId } = await requireTenant(request);
     return [200, await withTransaction(pool, async tx => {
@@ -146,7 +175,12 @@ const routes = {
     if (!await stripe.verifyWebhook(input)) reject(400, 'invalid_signature');
     let object;
     try { object = JSON.parse(rawBody).data.object; } catch { reject(400, 'invalid_event'); }
-    const tenantId = await webhookTenant(object);
+    const tenantId = await webhookTenant(object), checkout = await checkoutEvents.normalize(input).catch(() => reject(400, 'invalid_event'));
+    if (checkout) {
+      // Applied before answering: any failure makes the provider deliver again.
+      await applyCheckout(tenantId, checkout).catch(error => /unknown checkout/.test(error.message) ? reject(422, 'unknown_checkout') : Promise.reject(error));
+      return [200, { result: 'applied' }];
+    }
     return [200, { result: await inbox.ingest(paymentScope, tenantId, stripe, input) }];
   },
   // Synthetic external destination for the outbox.
@@ -170,6 +204,7 @@ const server = http.createServer({ requestTimeout: 15_000, headersTimeout: 10_00
   try { if (handler) [status, body] = await handler(request); }
   catch (error) {
     if (error instanceof HttpError) { status = error.status; body = { error: error.code }; }
+    else if (error instanceof SimulatorError) { status = 409; body = { error: 'simulator_refused', reason: error.message }; }
     else { status = 500; body = { error: 'internal_error' }; log('request_failed', { route, code: errorCode(error) }); }
   }
   const text = typeof body === 'string';
