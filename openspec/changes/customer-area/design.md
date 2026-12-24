@@ -7,4 +7,4 @@ O login troca a chave de API por um cookie de sessão assinado, `HttpOnly`, `Sam
 exigem `Origin` igual à da aplicação. A sessão guarda o id da chave, então revogar a chave encerra a sessão.
 
 O simulador de pagamento é uma página do exemplo. Fica desligado por padrão, exige `PAYMENT_SIMULATOR=on` e recusa iniciar se houver
-chave de provedor real. Ele guarda a "verdade do provedor" em tabela própria e envia webhooks assinados ao produto.
+chave de provedor real. Ele nasce em C1; aqui ganha a página. A conferência em navegador usa o Chrome já instalado, sem dependência nova.

@@ -22,23 +22,30 @@ chave. O relógio local nunca encerra uma tentativa: a próxima só começa depo
 devolva `expired`. Sem isso, um pagamento feito no fim do prazo seria cobrado duas vezes. Os parâmetros precisam ser idênticos na repetição, por
 isso `expires_at` é persistido com a tentativa.
 
-Uma tentativa que nunca recebeu o id da sessão é repetida com a mesma chave até o fim da validade. Depois dela, a sessão não pode mais
-ser paga; a tentativa é encerrada como `abandoned` uma hora após o prazo, tempo para o webhook de um pagamento já feito.
+Há uma exceção: a tentativa cujo id de sessão nunca foi gravado. A URL só é entregue ao cliente depois do commit de `recordCheckout`,
+então ninguém pôde pagar essa sessão. Ela é repetida com a mesma chave até o fim da validade e vira `abandoned` uma hora depois. Um evento
+tardio dela ainda é vinculado.
 
 ## Uma assinatura por conta
 
-`beginCheckout` trava o tenant e recusa assinatura nova se houver outra em `pending`, `active`, `past_due` ou `paused`, ou uma sessão de
-assinatura aberta de outra intenção.
+`beginCheckout` trava o tenant e recusa assinatura nova se houver outra em qualquer estado diferente de `canceled`, uma sessão de assinatura
+aberta de outra intenção ou uma sessão concluída cujo estado ainda não foi projetado. O exemplo deixa de ter a rota `POST /purchases`, que
+criava assinatura sem essa trava. Para trocar de escolha, a sessão aberta é expirada no provedor antes.
 
 ## Quando o webhook não chega
 
-`listCheckoutsToVerify` devolve sessões sem desfecho; o worker consulta o provedor e aplica o resultado pelo mesmo caminho do evento.
+`claimCheckoutsToVerify` devolve sessões sem desfecho; o worker consulta o provedor e aplica o resultado pelo mesmo caminho do evento.
 Uma métrica conta as que passaram da validade sem desfecho. Isto entra nesta etapa, não em C5, porque sem ela um cliente poderia
 pagar e ficar sem acesso.
 
 ## Ordem dos eventos
 
 `payment_status` só avança: `unpaid` → `failed` → `paid`. Uma falha assíncrona encerra a compra; tentar de novo exige outra intenção.
+
+## Simulador
+
+O exemplo não fala com o provedor real. O simulador exige `PAYMENT_SIMULATOR=on`, recusa iniciar com chave de provedor configurada e
+guarda a verdade do provedor em tabela própria, para que a conferência periódica seja exercitada sem webhook.
 
 ## Portal
 
@@ -51,7 +58,7 @@ O adapter lê a configuração informada e recusa a sessão se `features.subscri
 | Assinatura `active` com sessão `unpaid` | negado até `async_payment_succeeded` |
 | Assinatura `active` sem sessão registrada | como hoje |
 | Avulsa com saldo positivo no ledger | concedido |
-| Avulsa com saldo zero (estorno total ou contestação) | retirado |
+| Avulsa com saldo zero (estorno ou contestação do valor todo) | retirado |
 
 O avulso usa o ledger, não o status: o status não registra contestação e pode ficar `refunded` depois de um estorno que falhou.
 

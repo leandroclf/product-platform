@@ -25,7 +25,7 @@ real em teste) → DISTRIBUTED (release) → PRODUCTION. BLOCKED cita evidência
 | C2 | [Faturas](changes/invoicing/proposal.md) | consultar o que foi cobrado | #104 | C1 | PLANNED |
 | C3 | [Chaves e auditoria](changes/account-keys-audit/proposal.md) | trocar credencial sem parar o uso | módulo `core` | C0 | PLANNED |
 | C4 | [Área do cliente](changes/customer-area/proposal.md) | conhecer, comprar e administrar pela tela | #103 | C1, C2, C3, C6 | PLANNED |
-| C5 | [Operação](changes/operations-readiness/proposal.md) | reconciliar, restaurar backup, receber alerta | #58, limites de S2 | C1 | PLANNED |
+| C5 | [Operação](changes/operations-readiness/proposal.md) | reconciliar, restaurar backup, receber alerta | #58, limites de S2 | C1, C3, C6 | PLANNED |
 | C6 | [Segurança e privacidade](changes/security-privacy-baseline/proposal.md) | exportar e excluir dados; conter abuso | #102, #103 | C1, C2, C3 | PLANNED |
 | C7 | [Pacote de release](changes/release-package/proposal.md) | adotar a versão com guia e prova de origem | #105 | C1 a C6 | PLANNED |
 

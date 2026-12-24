@@ -10,7 +10,7 @@ Os eventos `invoice.*` seguem a rota do checkout: aplicados no webhook, com 200 
 lista de campos é fechada. `invoice.payment_failed` recebido depois de `paid` é ignorado.
 
 A emissão faz três chamadas (fatura, item e finalização), cada uma com chave derivada do pedido. `product_invoice_request_v1` guarda o
-pedido e o id da fatura antes da etapa seguinte. Repetir retoma do último passo gravado. Se nenhum id foi gravado e já passaram 23
-horas, o resultado é ambíguo e a repetição é recusada até conferência no provedor.
+pedido e o id da fatura antes da etapa seguinte. Repetir retoma do último passo gravado. Se qualquer passo ficou sem resultado gravado por
+mais de 23 horas, a chave pode ter vencido: o resultado é ambíguo e a repetição é recusada até conferência no provedor.
 
 `automatic_tax` nunca é enviado. A opção `tax` exige jurisdição e registro confirmados pelo produto e, sem eles, é recusada.
