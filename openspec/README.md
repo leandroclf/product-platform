@@ -10,4 +10,5 @@ Mudanças que cruzam pacotes ou evoluem o runtime compartilhado. O ciclo é o me
   - DONE: integrado na `main` com os gates aplicáveis. Um commit local nunca é DONE.
   - BLOCKED: exige acesso, decisão ou ambiente ausente; a tarefa cita a evidência e o próximo passo.
 
-Ordem, dependências e estado atual: [roadmap.md](roadmap.md).
+Ordem, dependências e estado atual: [roadmap.md](roadmap.md) (runtime) e
+[roadmap-comercial.md](roadmap-comercial.md) (etapas até a venda).
