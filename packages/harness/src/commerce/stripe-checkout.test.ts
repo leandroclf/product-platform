@@ -58,3 +58,19 @@ test('withdrawn offers cannot be bought', () => {
   assert.deepEqual(offers.forSale().map(x => x.planId), ['pro']); assert.throws(() => offers.requireForSale('old'), /not for sale/); assert.throws(() => offers.requireForSale('nope'), /not for sale/);
   assert.throws(() => new StaticOfferCatalog([{ planId: 'x', mode: 'subscription', priceId: 'p', amountMinor: 1, currency: 'BRL', onSale: true }]), /interval/);
 });
+
+test('invoice events are normalized from both API shapes and never carry taxes or drafts of other objects', async () => {
+  const { StripeInvoices } = await import('./stripe-invoices.js'), invoices = new StripeInvoices('sk_test', adapter);
+  const invoice = { id: 'in_1', customer: 'cus_1', status: 'open', currency: 'brl', amount_due: 100, amount_paid: 0, created: 1_798_000_000, hosted_invoice_url: 'https://invoice.stripe.com/x' };
+  assert.equal((await invoices.normalize(signed('invoice.finalized', { ...invoice, parent: { subscription_details: { subscription: 'sub_1' } } })))?.subscriptionId, 'sub_1');
+  assert.equal((await invoices.normalize(signed('invoice.payment_failed', { ...invoice, subscription: 'sub_2' })))?.subscriptionId, 'sub_2');
+  assert.equal(await invoices.normalize(signed('customer.created', invoice)), null);
+  await assert.rejects(() => invoices.normalize(signed('invoice.paid', { ...invoice, status: null })), /invalid stripe invoice/);
+  const { calls } = await mocked([{ id: 'in_1' }], () => invoices.createInvoice({ idempotencyKey: 'k', customerExternalId: 'cus_1', currency: 'BRL', daysUntilDue: 15 }));
+  const body = new URLSearchParams(String(calls[0]!.init.body)); assert.deepEqual([body.get('collection_method'), body.get('pending_invoice_items_behavior'), body.has('automatic_tax[enabled]')], ['send_invoice', 'exclude', false]);
+});
+test('a payment snapshot brings amounts and only definitive refusals are final', async () => {
+  const { result } = await mocked([{ id: 'pi_1', status: 'succeeded', amount_received: 1000, currency: 'brl', latest_charge: { amount_refunded: 300 } }], () => adapter.retrieveState('payment', 'pi_1'));
+  assert.deepEqual([result.status, result.amountMinor, result.currency, result.refundedMinor], ['paid', 1000, 'BRL', 300]);
+  const { GatewayError } = await import('./http.js'); assert.deepEqual([400, 404, 402, 409, 429, 500].map(x => new GatewayError(x).definitive), [true, true, false, false, false, false]);
+});

@@ -15,4 +15,6 @@ export * from './core/offers.js';
 export * from './commerce/checkout-event.js';
 export * from './commerce/stripe-checkout.js';
 export * from './commerce/checkout.js';
+export * from './commerce/invoices.js';
+export * from './commerce/stripe-invoices.js';
 export { GatewayError } from './commerce/http.js';
