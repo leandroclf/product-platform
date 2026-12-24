@@ -12,7 +12,11 @@ export interface PaymentEffects {
   statusChanged: boolean;
   posted: { kind: Kind; amountMinor: number } | null;
 }
-export interface PaymentSnapshot { type: 'payment' | 'subscription'; tenantId: string; status: Status; observedAt: string; }
+export interface PaymentSnapshot {
+  type: 'payment' | 'subscription'; tenantId: string; status: Status; observedAt: string;
+  /** Payments only: money refunded and not returned, as checked at the provider. The flag clears only when it matches the ledger. */
+  refundedMinor?: number;
+}
 export interface Settlement {
   balanceTransactionId: string; externalResourceId: string; currency: string;
   grossMinor: number; feeMinor: number; taxMinor: number; netMinor: number; availableAt: string;
@@ -41,7 +45,7 @@ async function lockResource(tx: SqlTransaction, args: unknown[], resourceId: str
   await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [JSON.stringify([...args, resourceId])]);
 }
 
-interface Observation { resourceId: string; type: 'payment' | 'subscription'; tenantId: string; status: Status; at: string; authoritative: boolean; reopen?: boolean; review?: boolean; }
+interface Observation { resourceId: string; type: 'payment' | 'subscription'; tenantId: string; status: Status; at: string; authoritative: boolean; reopen?: boolean; review?: boolean; refundsConfirmed?: boolean; }
 
 async function project(tx: SqlTransaction, args: unknown[], seen: Observation): Promise<{ state: StateOutcome; statusChanged: boolean }> {
   const row = (await tx.query(`SELECT tenant_id,resource_type,status,last_occurred_at,reconciled_at FROM product_payment_state_v1
@@ -73,7 +77,8 @@ async function project(tx: SqlTransaction, args: unknown[], seen: Observation): 
     else if (!seen.authoritative) { tie = true; advance = restriction[seen.status] > restriction[row.status as string]; }
     if (!seen.authoritative && age < 0 && age >= -clockSkewMs && row.reconciled_at !== null) review = true;
   }
-  const settles = seen.authoritative && (age > 0 || (age === 0 && same));
+  // Payments are flagged over refund amounts, which a status cannot confirm. A same-second snapshot may predate the tie.
+  const settles = seen.authoritative && age > 0 && (seen.type === 'subscription' || seen.refundsConfirmed === true);
 
   await tx.query(`UPDATE product_payment_state_v1 SET
       status=CASE WHEN $6::boolean THEN $7 ELSE status END,
@@ -149,7 +154,13 @@ export async function reconcilePaymentState(tx: SqlTransaction, scope: PaymentIn
   if (!Number.isFinite(Date.parse(snapshot.observedAt))) throw new Error('invalid snapshot time');
   await lockResource(tx, args, requireIdentifier(resourceId, 'resource id'));
   const at = new Date(Math.floor(Date.parse(snapshot.observedAt) / 1000) * 1000).toISOString();
-  return (await project(tx, args, { resourceId, type: snapshot.type, tenantId: requireIdentifier(snapshot.tenantId, 'tenant id'), status: snapshot.status, at, authoritative: true })).state;
+  let refundsConfirmed = false;
+  if (snapshot.type === 'payment' && snapshot.refundedMinor !== undefined) {
+    const { rows: [row] } = await tx.query(`SELECT COALESCE(-SUM(amount_minor),0) AS refunded FROM product_ledger_entry_v1
+      WHERE ${scoped} AND external_resource_id=$5 AND kind IN ('refund','refund_reversal')`, [...args, resourceId]);
+    refundsConfirmed = safeInteger(row.refunded) === snapshot.refundedMinor;
+  }
+  return (await project(tx, args, { resourceId, type: snapshot.type, tenantId: requireIdentifier(snapshot.tenantId, 'tenant id'), status: snapshot.status, at, authoritative: true, refundsConfirmed })).state;
 }
 
 export interface PendingReconciliation { resourceId: string; type: 'payment' | 'subscription'; tenantId: string; lastOccurredAt: string; }

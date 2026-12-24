@@ -63,6 +63,14 @@ export async function smoke(localDir, port) {
     await eventually(async () => { const t = await totals(); return t?.paidMinor === 9900 && t.refundedMinor === 2500; }, 'ledger');
     const total = await totals(); assert.equal(total.confirmedNetMinor, 7400); assert.equal(total.feeMinor, null); assert.equal(total.coverage, 'partial');
   });
+  await step('refund failures and disputes without a customer reach the tenant of the payment', async () => {
+    const pi = 'pi_' + run, movement = { payment_intent: pi, charge: 'ch_' + run, currency: 'brl' };
+    assert.equal((await webhook('evt_reffail_' + run, 'refund.failed', { ...movement, id: 're_' + run, status: 'failed', amount: 500 })).status, 200);
+    assert.equal((await webhook('evt_disp_' + run, 'charge.dispute.funds_withdrawn', { ...movement, id: 'dp_' + run, status: 'needs_response', amount: 700 })).status, 200);
+    await eventually(async () => { const t = await totals(); return t.refundedMinor === 2000 && t.disputedMinor === 700; }, 'refund failure and dispute');
+    assert.equal((await totals()).confirmedNetMinor, 7200);
+    assert.equal((await webhook('evt_nopay_' + run, 'refund.failed', { ...movement, payment_intent: 'pi_other_' + run, id: 're_x' + run, amount: 1 })).status, 422);
+  });
   await step('report is created once and its event is delivered once', async () => {
     assert.equal((await call('POST', '/reports', { key, body: { reportId: 'r1' } })).status, 201); assert.equal((await call('POST', '/reports', { key, body: { reportId: 'r1' } })).body.created, false);
     await eventually(async () => await received('feature_used') === 1 && await received('subscription_changed') === 1, 'outbox delivery');

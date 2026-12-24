@@ -2,7 +2,7 @@ import { log, openPool, secret } from './config.mjs';
 import { migrations, pending } from './migrations.mjs';
 
 // Long statements are legitimate here; waiting on a lock held by the running version is not.
-const pool = openPool('OWNER_PASSWORD', 1, { statement_timeout: 0, lock_timeout: 30_000 }), client = await pool.connect();
+const pool = openPool('OWNER_PASSWORD', 1, { statement_timeout: 0, lock_timeout: 5_000 }), client = await pool.connect();
 try {
   await client.query("SELECT pg_advisory_lock(hashtextextended('minimal-product-migrations',0))");
   await client.exec('CREATE TABLE IF NOT EXISTS app_schema_migration (name text PRIMARY KEY, sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT clock_timestamp())');

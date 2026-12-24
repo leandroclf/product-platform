@@ -47,7 +47,7 @@ async function webhookTenant(object) {
     const { rows } = await pool.query('SELECT tenant_id FROM app_tenant WHERE customer_id=$1', [object.customer]);
     if (rows[0]) return rows[0].tenant_id;
   }
-  // Disputes carry no customer; they refer to a payment already recorded.
+  // Refunds and disputes may carry no customer; they refer to a payment already recorded. Until it is, the provider retries.
   if (typeof object?.payment_intent === 'string') {
     const { rows } = await pool.query(`SELECT tenant_id FROM product_payment_state_v1
       WHERE product_id=$1 AND gateway=$2 AND provider_account_id=$3 AND environment=$4 AND external_resource_id=$5`,

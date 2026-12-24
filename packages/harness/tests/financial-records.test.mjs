@@ -177,6 +177,16 @@ test('a refund after a failed one is flagged because the cumulative amount is am
   await apply(event('pi_f3', 'payment_intent.succeeded')); await apply(event('pi_f3', 'charge.refunded', { amountMinor: 300, occurredAt: at(10) }));
   await apply(event('pi_f3', 'refund.failed', { amountMinor: 300, occurredAt: at(20) })); await apply(event('pi_f3', 'charge.refunded', { amountMinor: 300, occurredAt: at(30) }));
   assert.equal((await state('pi_f3')).needs_reconciliation, true);
+  const confirm = (second, extra) => withTransaction(pool, tx => reconcilePaymentState(tx, scope, 'pi_f3', { type: 'payment', tenantId: 'tenant-a', status: 'paid', observedAt: at(second), ...extra }));
+  await confirm(40); assert.equal((await state('pi_f3')).needs_reconciliation, true, 'a status alone says nothing about amounts');
+  const refunded = -(await entries('pi_f3')).filter(([kind]) => kind.startsWith('refund')).reduce((sum, [, amount]) => sum + amount, 0);
+  await confirm(41, { refundedMinor: refunded + 300 }); assert.equal((await state('pi_f3')).needs_reconciliation, true, 'the ledger disagrees with the provider');
+  await confirm(42, { refundedMinor: refunded }); assert.equal((await state('pi_f3')).needs_reconciliation, false);
+});
+test('a snapshot from the same second does not clear a tie', async () => {
+  await apply(subscription('sub_keep', 'past_due', 10)); await apply(subscription('sub_keep', 'active', 10));
+  await reconcile('sub_keep', 'past_due', '2026-10-25T12:00:10.300Z'); assert.equal((await state('sub_keep')).needs_reconciliation, true);
+  await reconcile('sub_keep', 'active', at(11)); const row = await state('sub_keep'); assert.deepEqual([row.status, row.needs_reconciliation], ['active', false]);
 });
 test('opposite unsettled movements do not look settled', async () => {
   const tenantId = 'tenant-offset', move = (action, extra) => apply(event('pi_offset', action, { tenantId, ...extra }));

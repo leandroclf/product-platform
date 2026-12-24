@@ -3,7 +3,7 @@
 - [x] Cliente PostgreSQL, runner de migrations e build do artefato.
 - [x] API e worker.
 - [x] Dockerfile, Compose e roteiro `local-deploy.mjs`.
-- [x] Suíte de integração do harness executada em PostgreSQL real: 65 testes em 16.16, nenhum pulado.
+- [x] Suíte de integração do harness executada em PostgreSQL real: 66 testes em 16.16, nenhum pulado.
 - [x] Deploy local com gate G6, 10 passos de smoke e dados preservados em `8e64388`.
 - [x] Rollback e retorno: `3ccd699` ↔ `180719e` e `e874bc1` ↔ `3ccd699`, com migrations à frente da versão ativa.
 - [x] Restauração automática: um commit de teste com o worker defeituoso falhou no health check e `e874bc1` voltou ao ar.

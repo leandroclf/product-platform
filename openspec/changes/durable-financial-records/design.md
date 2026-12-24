@@ -45,6 +45,13 @@ normalizados para o identificador do `payment_intent`, de modo que compartilham 
 - Saldo mutável por recurso: perde histórico e dificulta auditoria.
 - Lançar tarifa como zero até a liquidação: transforma dado ausente em resultado observado.
 
+## Limites da migration 006
+
+- Bloqueia ledger antes de estado, ordem inversa à do código anterior. Uma atualização com eventos em processamento pode sofrer
+  deadlock; o PostgreSQL aborta um lado, sem perda, e a operação precisa ser repetida.
+- Falha, sem alterar nada, se houver status não normalizado gravado por uma versão candidata anterior.
+- Em rollback, o código anterior processa `refund.failed` sem lançar o valor devolvido.
+
 ## Rollback
 
 Reverter o código e preservar as tabelas. As migrations são EXPAND.

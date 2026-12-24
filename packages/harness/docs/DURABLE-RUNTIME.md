@@ -34,9 +34,11 @@ Estado, lançamento, mensagem e marca de processado são confirmados juntos. Exe
   `reconcilePaymentState`.
 - **Estorno que falha** (`refund.failed`) gera `refund_reversal` e devolve o status `paid`. A documentação do Stripe não diz se
   `amount_refunded` diminui depois disso; um estorno posterior no mesmo pagamento é sinalizado para reconciliação. A
+  sinal só é retirado quando `reconcilePaymentState` recebe `refundedMinor`, conferido no provedor, igual ao do ledger. A
   reconciliação não corrige o ledger nem devolve um pagamento de `refunded` para `paid`: nesse caso confira status e valores
   no provedor.
-- **Retenção** da outbox e da inbox é decisão do produto: o harness não apaga registros.
+- **Retenção** da outbox e da inbox é decisão do produto: o harness não apaga registros. `stats` da inbox conta todos os
+  eventos, inclusive os processados, e fica mais lento conforme a tabela cresce.
 - **Limite `null`** é ilimitado. Trate plano desconhecido como erro.
 - O papel de runtime não deve ser dono das tabelas: o dono pode desativar o trigger append-only.
 
