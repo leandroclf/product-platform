@@ -10,3 +10,8 @@ export * from './core/subscription-access.js';
 export * from './growth/outbox.js';
 export * from './core/usage.js';
 export * from './observability/metrics.js';
+
+export * from './core/offers.js';
+export * from './commerce/checkout-event.js';
+export * from './commerce/stripe-checkout.js';
+export * from './commerce/checkout.js';

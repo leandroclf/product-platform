@@ -36,15 +36,24 @@ export async function bindPurchase(tx: SqlTransaction, scope: PaymentInboxScope,
   return 'bound';
 }
 
-/** Server-side decision derived from confirmed state; nothing is granted by the purchase itself. */
+/** Requires migrations 002, 003 and 007. Server-side decision derived from confirmed state; nothing is granted by the purchase itself. */
 export async function resolveAccess(tx: SqlTransaction, scope: PaymentInboxScope, tenantId: string, policy: { graceSeconds: number }): Promise<AccessDecision> {
   if (!Number.isInteger(policy.graceSeconds) || policy.graceSeconds < 0 || policy.graceSeconds > 7_776_000) throw new Error('invalid grace period');
-  const { rows } = await tx.query(`SELECT i.plan_id,s.status,
+  // One-off purchases follow the ledger balance: the payment status ignores disputes and may stay refunded after a failed refund.
+  const { rows } = await tx.query(`SELECT i.plan_id,
+      CASE WHEN c.mode='payment' THEN CASE WHEN l.balance>0 THEN 'active' WHEN l.balance IS NULL THEN NULL ELSE 'canceled' END
+        WHEN c.payment_status IN ('unpaid','failed') AND s.status IN ('active','past_due') THEN 'pending'
+        ELSE s.status END AS status,
       s.status_since+($6::integer*interval '1 second') AS grace_ends_at,
       clock_timestamp()<s.status_since+($6::integer*interval '1 second') AS in_grace
     FROM product_purchase_intent_v1 i LEFT JOIN product_payment_state_v1 s
       ON s.product_id=i.product_id AND s.gateway=i.gateway AND s.provider_account_id=i.provider_account_id AND s.environment=i.environment
       AND s.external_resource_id=i.external_resource_id AND s.tenant_id=i.tenant_id AND s.resource_type='subscription'
+    LEFT JOIN LATERAL (SELECT mode,payment_status FROM product_checkout_v1 k WHERE k.product_id=i.product_id AND k.gateway=i.gateway
+      AND k.provider_account_id=i.provider_account_id AND k.environment=i.environment AND k.intent_id=i.intent_id ORDER BY k.attempt DESC LIMIT 1) c ON true
+    LEFT JOIN LATERAL (SELECT SUM(e.amount_minor) AS balance FROM product_ledger_entry_v1 e WHERE c.mode='payment' AND e.product_id=i.product_id
+      AND e.gateway=i.gateway AND e.provider_account_id=i.provider_account_id AND e.environment=i.environment
+      AND e.external_resource_id=i.external_resource_id AND e.tenant_id=i.tenant_id) l ON true
     WHERE i.product_id=$1 AND i.gateway=$2 AND i.provider_account_id=$3 AND i.environment=$4 AND i.tenant_id=$5
     ORDER BY i.bound_at DESC NULLS LAST,i.created_at DESC,i.intent_id`, [...parameters(scope), requireIdentifier(tenantId, 'tenant id'), policy.graceSeconds]);
   const active = rows.find(x => x.status === 'active');
