@@ -13,15 +13,18 @@ orquestrador (`product-harness-ownership.yaml`).
 
 | # | Mudança | Origem | Risco | Depende de | Estado |
 | --- | --- | --- | --- | --- | --- |
-| S1 | [payment-event-conformance](changes/payment-event-conformance/proposal.md) | Esteira, backlog item 5; #102 | R1 | nenhum | PLANNED |
-| S2 | [durable-financial-records](changes/durable-financial-records/proposal.md) | #102; `payment_ledger_persistence`, `durable_ledger` | R2 | S1 | PLANNED |
-| S3 | [subscription-access](changes/subscription-access/proposal.md) | #103 (parte offline); `tenant_policy_resolution` | R2 | S2 | PLANNED |
-| S4 | [transactional-outbox](changes/transactional-outbox/proposal.md) | `durable_outbox`, `retry_delivery` | R2 | nenhum | PLANNED |
-| S5 | [atomic-usage-reservation](changes/atomic-usage-reservation/proposal.md) | `atomic_usage_reservation`, `durable_usage_metering` | R2 | nenhum | PLANNED |
-| S6 | [operational-metrics](changes/operational-metrics/proposal.md) | `metrics_export`; #102 (métricas seguras) | R1 | S2, S4 | PLANNED |
-| S7 | [reference-product-local-deploy](changes/reference-product-local-deploy/proposal.md) | `REPOSITORY-SPEC.md`; #58 (parte local) | R2 | S1 a S6 | PLANNED |
+| S1 | [payment-event-conformance](changes/payment-event-conformance/proposal.md) | Esteira, backlog item 5; #102 | R1 | nenhum | VALIDATED (local) |
+| S2 | [durable-financial-records](changes/durable-financial-records/proposal.md) | #102; `payment_ledger_persistence`, `durable_ledger` | R2 | S1 | VALIDATED (local) |
+| S3 | [subscription-access](changes/subscription-access/proposal.md) | #103 (parte offline); `tenant_policy_resolution` | R2 | S2 | VALIDATED (local) |
+| S4 | [transactional-outbox](changes/transactional-outbox/proposal.md) | `durable_outbox`, `retry_delivery` | R2 | nenhum | VALIDATED (local) |
+| S5 | [atomic-usage-reservation](changes/atomic-usage-reservation/proposal.md) | `atomic_usage_reservation`, `durable_usage_metering` | R2 | nenhum | VALIDATED (local) |
+| S6 | [operational-metrics](changes/operational-metrics/proposal.md) | `metrics_export`; #102 (métricas seguras) | R1 | S2, S4 | VALIDATED (local) |
+| S7 | [reference-product-local-deploy](changes/reference-product-local-deploy/proposal.md) | `REPOSITORY-SPEC.md`; #58 (parte local) | R2 | S1 a S6 | VALIDATED (local) |
 | S8 | [hosted-checkout](changes/hosted-checkout/proposal.md) | #103, #104 | R2 | S3 | BLOCKED |
 | S9 | [agent-authority](changes/agent-authority/proposal.md) | `AUTONOMOUS-COMPANY-ROADMAP.md`, fases 1 e 2 | R2 | S4 | BLOCKED |
+
+VALIDATED (local) significa testes em PostgreSQL 16.16 e deploy em Docker neste host, **sem** verificação de tipos, push, CI,
+aprovação no GitHub ou release. Evidências nos `tasks.md` de cada mudança.
 
 ## Itens sem implementação nesta rodada
 
