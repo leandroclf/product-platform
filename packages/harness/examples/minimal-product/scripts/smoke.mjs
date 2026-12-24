@@ -78,7 +78,7 @@ export async function smoke(localDir, port) {
   });
   await step('an asynchronous payment grants access only when confirmed', async () => {
     const other = await newTenant('async'), { session: slow } = await buy(other, 'p1', 'pro');
-    await finish(slow, 'pending'); await new Promise(resolve => setTimeout(resolve, 1500)); assert.equal((await accessOf(other)).reason, 'not_confirmed');
+    await finish(slow, 'pending'); assert.deepEqual((await buy(other, 'p1', 'pro')).body, { state: 'completed', paymentStatus: 'unpaid' }); await new Promise(resolve => setTimeout(resolve, 1500)); assert.equal((await accessOf(other)).reason, 'not_confirmed');
     await finish(slow, 'confirm'); await eventually(async () => (await accessOf(other)).allowed, 'asynchronous payment');
     const failed = await newTenant('fail'), { session: bad } = await buy(failed, 'p1', 'pack');
     await finish(bad, 'pending'); await finish(bad, 'fail'); assert.equal((await buy(failed, 'p1', 'pack')).body.state, 'failed'); assert.equal((await accessOf(failed)).allowed, false);

@@ -66,7 +66,7 @@ async function startCheckout(customer, body) {
     decision = await begin();
   }
   if (decision.state === 'create') return [201, { state: 'open', url: (await createSession(customer, decision)).url }];
-  return [{ open: 200, completed: 200, verifying: 202 }[decision.state] ?? 409, { state: decision.state, ...(decision.url ? { url: decision.url } : {}) }];
+  return [{ open: 200, completed: 200, verifying: 202 }[decision.state] ?? 409, { state: decision.state, ...(decision.url ? { url: decision.url } : {}), ...(decision.paymentStatus ? { paymentStatus: decision.paymentStatus } : {}) }];
 }
 
 const reportLimit = planId => {

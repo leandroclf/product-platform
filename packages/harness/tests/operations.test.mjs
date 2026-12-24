@@ -28,7 +28,8 @@ test('a lost cancellation is noticed', async () => {
 test('a flagged payment clears only when the refunds match', async () => {
   await event('pi_1', 'payment', 'paid', ago(60), { action: 'payment_intent.succeeded', amountMinor: 1000, currency: 'BRL' }); await event('pi_1', 'payment', 'refunded', ago(50), { action: 'charge.refunded', amountMinor: 1000, currency: 'BRL' });
   await event('pi_1', 'payment', 'paid', ago(40), { action: 'refund.failed', amountMinor: 1000, currency: 'BRL' });
-  const check = async refundedMinor => { await db.query("UPDATE product_payment_state_v1 SET needs_reconciliation=true,next_check_at=NULL WHERE external_resource_id='pi_1'"); await runReconciliation(pool, scope, provider({ pi_1: { status: 'paid', amountMinor: 1000, currency: 'BRL', refundedMinor } })); return (await states()).pi_1[1]; };
+  // Snapshots of the same second never clear a flag, so each one is a little later than the previous.
+  let later = 0; const check = async refundedMinor => { await db.query("UPDATE product_payment_state_v1 SET needs_reconciliation=true,next_check_at=NULL WHERE external_resource_id='pi_1'"); await runReconciliation(pool, scope, provider({ pi_1: { observedAt: new Date(Date.now() + 5000 * ++later).toISOString(), status: 'paid', amountMinor: 1000, currency: 'BRL', refundedMinor } })); return (await states()).pi_1[1]; };
   assert.equal(await check(1000), true); assert.equal((await run(tx => ledgerSummary(tx, scope, 't1')))[0].refundedMinor, 0, 'a failed refund is never posted again'); assert.equal(await check(0), false);
 });
 test('retention removes finished messages only', async () => {
