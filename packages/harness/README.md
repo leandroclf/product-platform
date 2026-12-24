@@ -12,6 +12,11 @@ Reusable runtime capabilities for products in the portfolio.
 
 Products keep domain logic and product-specific adapters/configuration. Shared behavior is implemented here once, released immutably, and consumed by products. Contracts and portfolio ownership remain in `product-platform-kit`.
 
+## Selling with the harness
+
+The unreleased 0.3.0 candidate adds hosted checkout, invoices, API keys, audit, rate limiting, tenant export, reconciliation and
+retention. Start with [docs/COMMERCE.md](docs/COMMERCE.md); see [CHANGELOG.md](CHANGELOG.md) for known limits.
+
 ## Initial adoption
 
 Latest verified release (2026-10-14): `harness-v0.2.1`, published with the TypeScript tarball,
