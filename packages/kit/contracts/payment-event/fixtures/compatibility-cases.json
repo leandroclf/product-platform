@@ -1,0 +1,306 @@
+[
+  {
+    "name": "minimal payment",
+    "valid": true,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z"
+    }
+  },
+  {
+    "name": "payment with amount, tenant and raw type",
+    "valid": true,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z",
+      "amount_minor": 1990,
+      "currency": "BRL",
+      "tenant_id": "tenant-a",
+      "raw_type": "payment_intent.succeeded"
+    }
+  },
+  {
+    "name": "subscription from mercado pago",
+    "valid": true,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "mp:1",
+      "gateway": "mercado_pago",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "subscription",
+      "action": "updated",
+      "status": "active",
+      "occurred_at": "2026-10-25T12:00:00Z"
+    }
+  },
+  {
+    "name": "zero amount",
+    "valid": true,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z",
+      "amount_minor": 0,
+      "currency": "USD"
+    }
+  },
+  {
+    "name": "timezone offset",
+    "valid": true,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T09:00:00-03:00"
+    }
+  },
+  {
+    "name": "unknown field",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z",
+      "email": "person@example.invalid"
+    }
+  },
+  {
+    "name": "missing event identity",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z"
+    }
+  },
+  {
+    "name": "missing schema version",
+    "valid": false,
+    "event": {
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z"
+    }
+  },
+  {
+    "name": "unsupported schema version",
+    "valid": false,
+    "event": {
+      "schema_version": "2.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z"
+    }
+  },
+  {
+    "name": "unknown gateway",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "other",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z"
+    }
+  },
+  {
+    "name": "unknown type",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "invoice",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z"
+    }
+  },
+  {
+    "name": "empty action",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z"
+    }
+  },
+  {
+    "name": "fractional amount",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z",
+      "amount_minor": 10.5,
+      "currency": "BRL"
+    }
+  },
+  {
+    "name": "negative amount",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z",
+      "amount_minor": -1,
+      "currency": "BRL"
+    }
+  },
+  {
+    "name": "amount as text",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z",
+      "amount_minor": "100",
+      "currency": "BRL"
+    }
+  },
+  {
+    "name": "unsupported currency",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z",
+      "amount_minor": 1,
+      "currency": "brl"
+    }
+  },
+  {
+    "name": "null tenant",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25T12:00:00Z",
+      "tenant_id": null
+    }
+  },
+  {
+    "name": "date without time",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-10-25"
+    }
+  },
+  {
+    "name": "impossible date",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "idempotency_key": "stripe:evt_1",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "external_resource_id": "pi_1",
+      "type": "payment",
+      "action": "payment_intent.succeeded",
+      "status": "paid",
+      "occurred_at": "2026-02-30T00:00:00Z"
+    }
+  },
+  {
+    "name": "array instead of object",
+    "valid": false,
+    "event": []
+  }
+]
