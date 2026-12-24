@@ -10,11 +10,11 @@ runtime:
   async_strategy: transactional_outbox_inbox
 modules:
   core:
-    owns: [product_identity, tenant_context, plans, entitlements, usage_metering]
+    owns: [product_identity, tenant_context, plans, entitlements, usage_metering, api_keys, audit_trail, rate_limiting, tenant_export]
   growth:
     owns: [analytics, sales_signals, crm_adapters, outbox_delivery]
   commerce:
-    owns: [subscriptions, payments, gateways, webhook_inbox, idempotency, payment_ledger]
+    owns: [subscriptions, payments, gateways, webhook_inbox, idempotency, payment_ledger, hosted_checkout, offers, invoices]
   economics:
     owns: [finops, cost_attribution, unit_economics]
   observability:

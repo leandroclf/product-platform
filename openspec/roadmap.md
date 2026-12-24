@@ -20,7 +20,7 @@ orquestrador (`product-harness-ownership.yaml`).
 | S5 | [atomic-usage-reservation](changes/atomic-usage-reservation/proposal.md) | `atomic_usage_reservation`, `durable_usage_metering` | R2 | nenhum | VALIDATED (local) |
 | S6 | [operational-metrics](changes/operational-metrics/proposal.md) | `metrics_export`; #102 (métricas seguras) | R1 | S2, S4 | VALIDATED (local) |
 | S7 | [reference-product-local-deploy](changes/reference-product-local-deploy/proposal.md) | `REPOSITORY-SPEC.md`; #58 (parte local) | R2 | S1 a S6 | VALIDATED (local) |
-| S8 | [hosted-checkout](changes/hosted-checkout/proposal.md) | #103, #104 | R2 | S3 | BLOCKED |
+| S8 | [hosted-checkout](changes/hosted-checkout/proposal.md) | #103, #104 | R2 | S3 | ver [roteiro comercial](roadmap-comercial.md) |
 | S9 | [agent-authority](changes/agent-authority/proposal.md) | `AUTONOMOUS-COMPANY-ROADMAP.md`, fases 1 e 2 | R2 | S4 | BLOCKED |
 
 VALIDATED (local) significa testes em PostgreSQL 16.16 e deploy em Docker neste host. Integração na `main`, aprovação

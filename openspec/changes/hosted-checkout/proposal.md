@@ -1,27 +1,29 @@
-# Checkout hospedado, portal e faturas
-
-**Estado: BLOCKED.** Spec de planejamento; nenhuma implementação.
+# Checkout hospedado e portal
 
 ## Por quê
 
-Completa #103 e #104 sobre a base de [subscription-access](../subscription-access/proposal.md).
+O cliente ainda não tem como pagar: o runtime só reage a assinaturas criadas fora dele. Completa a parte offline de #103.
 
-## O que mudaria
+## O que muda
 
-- Sessão de checkout criada a partir da intenção persistida, com preço resolvido no servidor.
-- Vínculo da assinatura por `checkout.session.completed`; acesso só com `payment_status` confirmado.
-- Portal e faturas com isolamento por tenant; tributação desligada por padrão.
+- Contrato `checkout-event/v1` no kit, com corpus.
+- Sessão criada a partir da intenção persistida, com preço resolvido no servidor; assinatura ou venda avulsa.
+- `checkout.session.*` vincula a compra ao recurso do provedor e registra se o pagamento foi confirmado.
+- Catálogo de ofertas no servidor: modo, preço do provedor, valor exibido e se está à venda.
+- Consulta de sessões sem desfecho no provedor, para não depender só do webhook.
+- Sessão do portal do provedor para o próprio cliente, recusada se a configuração permitir trocar de plano.
 
-## Bloqueios
-
-| Bloqueio | Evidência | Desbloqueio |
-| --- | --- | --- |
-| Contrato | `payment-event/v1` tem `additionalProperties: false` e não carrega o ID da assinatura criada pela sessão | Decidir no kit entre v1.1 e um evento próprio de checkout |
-| Sandbox | Não há credencial Stripe de teste | Conta sandbox em mecanismo de secrets |
-| Tributos | Cobertura para a entidade brasileira não confirmada (#104) | Consulta oficial e parecer |
-
-## Aceite previsto
+## Aceite
 
 - Preço enviado pelo cliente é ignorado; URL de retorno fora da lista é recusada.
-- Sessão concluída com pagamento pendente não concede acesso.
-- Timeout na criação seguido de repetição não gera segunda sessão.
+- Sessão concluída com pagamento pendente não concede acesso; a confirmação posterior concede.
+- Falha na criação seguida de repetição não gera segunda sessão ativa.
+- Nova tentativa só depois que o provedor confirma a expiração da anterior.
+- Conta com assinatura vigente ou outra sessão de assinatura aberta não abre uma segunda, mesmo em requisições simultâneas.
+- Compra paga cujo webhook nunca chegou é vinculada pela consulta periódica.
+- Avulso: estorno total ou contestação retira o acesso; reversão ou estorno que falhou o devolve; estorno parcial o mantém.
+- Um tenant não vincula nem abre sessão de outro.
+
+## Limite
+
+Sem credencial, nada aqui prova o comportamento do provedor real. O estado máximo é OFFLINE.
