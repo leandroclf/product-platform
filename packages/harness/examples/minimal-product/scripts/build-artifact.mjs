@@ -23,8 +23,9 @@ else {
 if (output) {
   const destination = resolve(output);
   mkdirSync(destination, { recursive: true });
-  const [{ filename }] = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', destination], { cwd: harness, encoding: 'utf8' }));
-  renameSync(join(destination, filename), join(destination, 'harness.tgz'));
+  const { name, version } = JSON.parse(readFileSync(join(harness, 'package.json'), 'utf8'));
+  execFileSync('npm', ['pack', '--ignore-scripts', '--silent', '--pack-destination', destination], { cwd: harness });
+  renameSync(join(destination, `${name.replace('@', '').replace('/', '-')}-${version}.tgz`), join(destination, 'harness.tgz'));
   const sha256 = createHash('sha256').update(readFileSync(join(destination, 'harness.tgz'))).digest('hex');
   writeFileSync(join(destination, 'SHA256SUMS'), `${sha256}  harness.tgz\n`);
   writeFileSync(join(destination, 'artifact.json'), JSON.stringify({ sha256, typechecked }) + '\n');
