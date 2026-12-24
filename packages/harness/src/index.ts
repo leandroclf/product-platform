@@ -9,3 +9,4 @@ export * from './economics/financial-records.js';
 export * from './core/subscription-access.js';
 export * from './growth/outbox.js';
 export * from './core/usage.js';
+export * from './observability/metrics.js';
