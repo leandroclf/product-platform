@@ -29,7 +29,7 @@ export class Simulator {
   }
   /** Changes state only from the expected one, so two clicks have one effect. */
   async #move(objectId, field, from, patch) {
-    const { rows } = await this.pool.query('UPDATE app_sim_object SET state=state||$4::jsonb WHERE id=$1 AND state->>$2::text=ANY($3::text[]) RETURNING id,customer_id,state', [objectId, field, from, JSON.stringify(patch)]);
+    const { rows } = await this.pool.query(`UPDATE app_sim_object SET state=state||$4::jsonb WHERE id=$1 AND state->>$2::text=ANY(string_to_array($3,',')) RETURNING id,customer_id,state`, [objectId, field, from.join(','), JSON.stringify(patch)]);
     return rows[0] ?? null;
   }
 

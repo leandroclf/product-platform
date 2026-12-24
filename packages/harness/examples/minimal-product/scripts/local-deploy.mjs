@@ -108,7 +108,12 @@ async function activate(target) {
   await requirePort(target);
   compose(target, 'up', '-d', '--wait', '--wait-timeout', '120', '--remove-orphans');
   // A healthy container may still be the wrong one.
-  const version = await (await fetch(`http://127.0.0.1:${port}/version`, { signal: AbortSignal.timeout(10_000) })).json();
+  let version;
+  // The published port may refuse connections for a moment after the container reports healthy.
+  for (let attempt = 0; !version; attempt++) {
+    try { version = await (await fetch(`http://127.0.0.1:${port}/version`, { signal: AbortSignal.timeout(10_000) })).json(); }
+    catch (error) { if (attempt >= 20) throw error; await new Promise(resolve => setTimeout(resolve, 500)); }
+  }
   assert.equal(version.sha, sha, 'running version differs from the deployed commit'); assert.equal(version.artifactSha256, artifact.sha256);
   say('running', JSON.stringify(version)); say('data', await verifyPersisted(local, port) ?? 'no earlier records');
 }
