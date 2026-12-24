@@ -12,7 +12,7 @@
     "validate": "npm run build && npm test && npm run test:python && npm run test:postgres",
     "test:python": "PYTHONPATH=packages/python python3 -m unittest discover -s packages/python/tests -v",
     "prepare": "npm run build",
-    "test:postgres": "node --test tests/postgres-inbox.test.mjs"
+    "test:postgres": "node --test tests/*.test.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.11",

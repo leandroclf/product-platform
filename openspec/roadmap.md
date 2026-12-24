@@ -41,4 +41,7 @@ orquestrador (`product-harness-ownership.yaml`).
 - **Dependências npm.** A rede da sessão negou `registry.npmjs.org`, então `tsc` e PGlite não estão disponíveis.
   O build local usa a remoção de tipos nativa do Node, que **não verifica tipos**. `npm run validate` completo
   precisa passar antes de qualquer integração.
+- **Baseline antes das mudanças (2026-12-24, macOS).** Passaram: fronteiras (11), arquitetura do kit, política G6 (7) e
+  artefato G6 (10). Falhas de ambiente já existentes: handoff do kit com 1 falha e 17 erros (sem PyYAML);
+  engineering-team com 3 falhas e 19 erros em 55 testes (sem PyYAML/jsonschema e fora do Linux).
 - **Registry de capacidades.** Permanece inalterado: mudar o estado para `implemented` exige adoção e release.

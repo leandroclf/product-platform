@@ -1,37 +1,19 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { PGlite } from '@electric-sql/pglite';
 import { PostgresPaymentInbox } from '../dist/index.js';
+import { openDatabase } from './support/database.mjs';
 
-// PGlite runs actual PostgreSQL SQL with disk persistence, but a single backend.
-// Serializing client leases models a one-connection pool, not multi-host locking.
-function poolFor(db, loseCommit=()=>false) {
-  let tail=Promise.resolve();
-  return { async connect() {
-    const previous=tail; let unlock; tail=new Promise(resolve=>{unlock=resolve;});
-    await previous;
-    return {query:async(sql,values)=>{
-      const result=await db.query(sql,values);
-      if(sql==='COMMIT' && loseCommit()) throw new Error('synthetic lost acknowledgement');
-      return result;
-    },release:unlock};
-  }};
-}
 const scope={productId:'fixture-product',providerAccountId:'fixture-account',gateway:'stripe',environment:'sandbox'};
 const event=(id,overrides={})=>({idempotencyKey:'stripe:'+id,gateway:'stripe',externalEventId:id,externalResourceId:'pi_fixture',type:'payment',action:'payment_intent.succeeded',status:'paid',amountMinor:100,currency:'BRL',tenantId:'tenant-a',occurredAt:'2026-10-25T12:00:00.000Z',...overrides});
 const gateway=(value,verified=true)=>({name:value.gateway,verifyWebhook:async()=>verified,normalizeWebhook:async()=>value});
 const input={rawBody:'synthetic',headers:new Headers(),url:new URL('https://example.invalid/webhook')};
-let db,dir,pool;
+let db,pool;
 before(async()=>{
-  dir=await mkdtemp(join(tmpdir(),'payment-inbox-'));db=new PGlite(dir);await db.waitReady;
-  await db.exec(await readFile(new URL('../migrations/001_payment_inbox.sql',import.meta.url),'utf8'));
+  db=await openDatabase(['001_payment_inbox.sql']);
   await db.exec('CREATE TABLE fixture_effects (id text PRIMARY KEY, amount integer NOT NULL)');
-  pool=poolFor(db);
+  pool=db.pool();
 });
-after(async()=>{await db.close();await rm(dir,{recursive:true,force:true});});
+after(()=>db.destroy());
 const ingest=(inbox,value,sc=scope,tenant='tenant-a')=>inbox.ingest(sc,tenant,gateway(value),input);
 const effect=async(tx,e)=>{await tx.query('INSERT INTO fixture_effects VALUES ($1,$2)',[e.externalEventId,e.amountMinor]);};
 
@@ -87,7 +69,7 @@ test('dead-letter replay is audited and does not erase historical attempts',asyn
 });
 test('ambiguous successful commit requires reconciliation without duplicating effects',async()=>{
   let lose=false;
-  const inbox=new PostgresPaymentInbox(poolFor(db,()=>{if(!lose)return false;lose=false;return true;}));
+  const inbox=new PostgresPaymentInbox(db.pool(()=>{if(!lose)return false;lose=false;return true;}));
   await ingest(inbox,event('ambiguous'));lose=true;
   await assert.rejects(()=>inbox.processNext(scope,effect),/requires reconciliation/);
   assert.equal(await inbox.processNext(scope,effect),'idle');
@@ -104,7 +86,7 @@ test('only allowlisted fields persist and invalid monetary/tenant data fails clo
 });
 test('accepted pending events survive a database close and reopen',async()=>{
   let inbox=new PostgresPaymentInbox(pool);await ingest(inbox,event('restart'));
-  await db.close();db=new PGlite(dir);await db.waitReady;pool=poolFor(db);inbox=new PostgresPaymentInbox(pool);
+  await db.reopen();inbox=new PostgresPaymentInbox(pool);
   assert.equal(await inbox.processNext(scope,effect),'processed');
   assert.equal(await ingest(inbox,event('restart')),'duplicate');
 });
@@ -114,4 +96,25 @@ test('operational stats are aggregate-only and scoped to the account/environment
   assert.ok(stats.processed>=1);assert.equal(stats.pending,0);assert.equal(stats.oldestPendingAgeSeconds,null);
   assert.deepEqual(Object.keys(stats).sort(),['deadLetter','oldestPendingAgeSeconds','pending','processed']);
   assert.equal((await inbox.stats({...scope,providerAccountId:'never-used'})).processed,0);
+});
+test('two sessions claim distinct events and never the same one',async t=>{
+  if(!db.concurrent) return t.skip('requires independent PostgreSQL sessions');
+  const inbox=new PostgresPaymentInbox(pool);
+  for(let i=0;i<20;i++) await ingest(inbox,event('race-'+i,{externalResourceId:'pi_race_'+i}));
+  const seen=[];
+  const drain=async()=>{while(await inbox.processNext(scope,async(tx,e)=>{seen.push(e.externalEventId);await tx.query('SELECT pg_sleep(0.005)');})!=='idle');};
+  await Promise.all([drain(),drain(),drain(),drain()]);
+  assert.equal(seen.length,20);assert.equal(new Set(seen).size,20);
+});
+test('losing the session mid-processing rolls back and leaves the event claimable',async t=>{
+  if(!db.concurrent) return t.skip('requires independent PostgreSQL sessions');
+  const inbox=new PostgresPaymentInbox(pool);await ingest(inbox,event('terminated'));
+  await assert.rejects(()=>inbox.processNext(scope,async(tx,e)=>{
+    await effect(tx,e);
+    const pid=(await tx.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+    await db.query('SELECT pg_terminate_backend($1)',[pid]);
+    await tx.query('SELECT 1');
+  }));
+  assert.equal((await db.query('SELECT * FROM fixture_effects WHERE id=$1',['terminated'])).rows.length,0);
+  assert.equal(await inbox.processNext(scope,effect),'processed');
 });
