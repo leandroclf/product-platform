@@ -48,7 +48,7 @@ There is no external lease to expire and accidentally allow two concurrent owner
 Serialization is **not chronological ordering or reconciliation**. A consumer must
 apply authoritative state/version checks before changing an existing resource;
 older deliveries must not revoke or restore access by event timestamp alone.
-The module does not yet implement reconciliation, checkout or a financial ledger.
+This module does not implement reconciliation, checkout or a ledger; see [DURABLE-RUNTIME.md](DURABLE-RUNTIME.md).
 Processing may be attempted repeatedly. Only DB effects participating in this
 transaction are atomic with the processed marker; there is no exactly-once claim
 for HTTP, email, provider calls or any external side effect.
@@ -80,9 +80,9 @@ It is not imported by runtime code or bundled as a production dependency.
 The embedded test adapter serializes session leases because PGlite uses one
 backend. Its Promise.all tests prove duplicate handling under that adapter, not
 contention/fairness or failure behavior across independent PostgreSQL processes.
-Before production, test with the product's real driver/server: two worker sessions,
-SKIP LOCKED contention, transaction termination, connection loss, migration rights,
-permissions/tenant isolation, recovery and resource ordering/reconciliation.
+With `TEST_DATABASE_URL` the suite runs on a real server and also covers contention between
+sessions and loss of the session mid-processing (verified on PostgreSQL 16.16, 2026-12-24).
+Before production, repeat it with the product's own driver, server and roles.
 
 No Stripe sandbox/live request or production migration was executed. The registry
 remains partial until consumer adoption and acceptance establish the broader

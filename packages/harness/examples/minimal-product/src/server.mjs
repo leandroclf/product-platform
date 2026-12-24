@@ -1,8 +1,8 @@
 import http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
-  beginPurchase, bindPurchase, createProductEvent, ledgerSummary, PostgresOutbox, PostgresPaymentInbox,
-  requireIdentifier, resolveAccess, StripeAdapter, validateProductEvent, withTransaction,
+  beginPurchase, bindPurchase, commitUsage, createProductEvent, ledgerSummary, monthlyPeriod, PostgresOutbox, PostgresPaymentInbox,
+  readUsage, renderMetrics, requireIdentifier, reserveUsage, resolveAccess, StripeAdapter, validateProductEvent, withTransaction,
 } from '@leandroclf/product-platform-harness';
 import { environment, errorCode, eventContext, graceSeconds, log, openPool, outboxScope, paymentScope, plans, release, secret } from './config.mjs';
 import { migrations } from './migrations.mjs';
@@ -57,7 +57,31 @@ async function webhookTenant(object) {
   return reject(422, 'unknown_customer');
 }
 
+const reportLimit = planId => {
+  const plan = plans.get(planId);
+  // A plan removed from the catalog must not become unlimited.
+  if (!plan || plan.capabilities.reports === undefined) throw new Error('plan has no report entitlement');
+  return plan.capabilities.reports;
+};
+
+async function metrics() {
+  const labels = { product_id: outboxScope.productId, environment }, [payments, messages] = [await inbox.stats(paymentScope), await outbox.stats(outboxScope)];
+  const { rows: [row] } = await pool.query(`SELECT (SELECT COUNT(*) FROM product_payment_state_v1 WHERE needs_reconciliation) AS reconcile,
+    (SELECT EXTRACT(EPOCH FROM clock_timestamp()-MAX(beat_at)) FROM app_worker_heartbeat) AS beat`);
+  const queue = (name, stats, done) => [
+    ...[['pending', stats.pending], ['done', done], ['dead_letter', stats.deadLetter]].map(([state, value]) => ({ name: 'product_queue_messages', help: 'Messages by queue and state', type: 'gauge', value, labels: { ...labels, queue: name, state } })),
+    { name: 'product_queue_oldest_pending_age_seconds', help: 'Age of the oldest pending message', type: 'gauge', value: stats.oldestPendingAgeSeconds, labels: { ...labels, queue: name } },
+  ];
+  return renderMetrics([
+    ...queue('payment_inbox', payments, payments.processed), ...queue('outbox', messages, messages.delivered),
+    { name: 'product_payment_reconciliation_pending', help: 'Payment resources awaiting reconciliation', type: 'gauge', value: Number(row.reconcile), labels },
+    { name: 'product_worker_heartbeat_age_seconds', help: 'Seconds since the worker last reported', type: 'gauge', value: row.beat === null ? null : Number(row.beat), labels },
+    { name: 'product_release_info', help: 'Running release', type: 'gauge', value: 1, labels: { ...labels, release_sha: release.sha } },
+  ]);
+}
+
 const routes = {
+  'GET /metrics': async () => [200, await metrics()],
   'GET /health': async () => [200, { status: 'ok' }],
   'GET /version': async () => [200, { product: outboxScope.productId, environment, sha: release.sha, artifactSha256: release.artifact.sha256, typechecked: release.artifact.typechecked }],
   'GET /ready': async () => {
@@ -85,7 +109,10 @@ const routes = {
   },
   'GET /access': async request => {
     const { tenant_id: tenantId } = await requireTenant(request);
-    return [200, await withTransaction(pool, tx => resolveAccess(tx, paymentScope, tenantId, { graceSeconds }))];
+    return [200, await withTransaction(pool, async tx => {
+      const access = await resolveAccess(tx, paymentScope, tenantId, { graceSeconds }), { committed } = await readUsage(tx, { ...outboxScope, tenantId }, 'reports', monthlyPeriod());
+      return { ...access, usage: { reports: committed, limit: access.planId === null ? null : reportLimit(access.planId) } };
+    })];
   },
   'GET /finance': async request => {
     const { tenant_id: tenantId } = await requireTenant(request);
@@ -96,8 +123,19 @@ const routes = {
     return withTransaction(pool, async tx => {
       const access = await resolveAccess(tx, paymentScope, tenantId, { graceSeconds });
       if (!access.allowed) return [402, { error: 'no_access', reason: access.reason }];
-      const { rows } = await tx.query('INSERT INTO app_report (tenant_id,report_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING report_id', [tenantId, reportId]);
-      if (!rows.length) return [200, { reportId, created: false }];
+      const { rows } = await tx.query('SELECT 1 FROM app_report WHERE tenant_id=$1 AND report_id=$2', [tenantId, reportId]);
+      if (rows.length) return [200, { reportId, created: false }];
+      const scope = { ...outboxScope, tenantId }, period = monthlyPeriod();
+      const usage = await reserveUsage(tx, scope, { reservationId: 'report:' + sha256(reportId), capability: 'reports', period, amount: 1, plan: access.planId, limit: reportLimit(access.planId), ttlSeconds: 60 });
+      if (!usage.allowed) {
+        const notice = await tx.query("INSERT INTO app_limit_notice (tenant_id,capability,period) VALUES ($1,'reports',$2) ON CONFLICT DO NOTHING RETURNING period", [tenantId, period]);
+        if (notice.rows.length) await outbox.enqueueProductEvent(tx, outboxScope, 'limit:' + sha256(tenantId + '/reports/' + period), createProductEvent(eventContext, 'limit_reached', { account_id: tenantId, plan_id: access.planId, feature: 'reports' }));
+        return [429, { error: 'limit_reached', usage: usage.usage, limit: usage.limit }];
+      }
+      // The counter lock is held from here on, so a concurrent request for the same report waits and then finds it.
+      const inserted = await tx.query('INSERT INTO app_report (tenant_id,report_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING report_id', [tenantId, reportId]);
+      if (!inserted.rows.length) return [200, { reportId, created: false }];
+      await commitUsage(tx, scope, 'report:' + sha256(reportId));
       await outbox.enqueueProductEvent(tx, outboxScope, 'report:' + sha256(tenantId + '/' + reportId), createProductEvent(eventContext, 'feature_used', { account_id: tenantId, plan_id: access.planId, feature: 'reports', outcome: 'created' }));
       return [201, { reportId, created: true }];
     });

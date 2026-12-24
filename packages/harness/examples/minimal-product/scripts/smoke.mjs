@@ -67,6 +67,19 @@ export async function smoke(localDir, port) {
     assert.equal((await call('POST', '/reports', { key, body: { reportId: 'r1' } })).status, 201); assert.equal((await call('POST', '/reports', { key, body: { reportId: 'r1' } })).body.created, false);
     await eventually(async () => await received('feature_used') === 1 && await received('subscription_changed') === 1, 'outbox delivery');
   });
+  await step('usage limit holds under simultaneous requests', async () => {
+    // Plan starter allows 3 reports and r1 already used one.
+    const results = await Promise.all(Array.from({ length: 12 }, (_, i) => call('POST', '/reports', { key, body: { reportId: 'c' + i } })));
+    assert.deepEqual([201, 429].map(status => results.filter(x => x.status === status).length), [2, 10]);
+    assert.deepEqual((await access()).usage, { reports: 3, limit: 3 });
+    assert.equal((await call('POST', '/reports', { key, body: { reportId: 'r1' } })).status, 200);
+    await eventually(async () => await received('limit_reached') === 1 && await received('feature_used') === 3, 'limit event');
+  });
+  await step('metrics expose queues and release without identities', async () => {
+    const { status, body } = await call('GET', '/metrics');
+    assert.equal(status, 200); assert.match(body, /product_queue_messages\{[^}]*queue="outbox"[^}]*state="dead_letter"\} 0/); assert.match(body, /product_release_info\{/);
+    assert.ok(!body.includes(run), 'metrics leaked an identity');
+  });
   await step('cancellation removes access and an older event does not restore it', async () => {
     await webhook('evt_cancel_' + run, 'customer.subscription.deleted', { id: subscriptionId, customer, status: 'canceled' }, { created: now - 10 });
     await eventually(async () => !(await access()).allowed, 'cancellation');

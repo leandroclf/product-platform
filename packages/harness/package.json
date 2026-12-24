@@ -24,7 +24,8 @@
     "README.md",
     "!dist/**/*.test.js",
     "migrations",
-    "docs/POSTGRES-PAYMENT-INBOX.md"
+    "docs/POSTGRES-PAYMENT-INBOX.md",
+    "docs/DURABLE-RUNTIME.md"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
