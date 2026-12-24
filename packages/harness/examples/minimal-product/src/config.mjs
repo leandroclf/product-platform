@@ -32,6 +32,7 @@ export const offers = new StaticOfferCatalog([
   { planId: 'pack', mode: 'payment', priceId: 'price_sim_pack', amountMinor: 1900, currency: 'BRL', onSale: true },
 ]);
 export const publicOrigin = process.env.PUBLIC_ORIGIN ?? 'http://127.0.0.1:18190';
+export const reconcileStaleSeconds = Number(process.env.RECONCILE_STALE_SECONDS ?? 40 * 86_400);
 export const verifyAfterSeconds = Number(process.env.CHECKOUT_VERIFY_SECONDS ?? 600);
 export const release = {
   sha: required('RELEASE_SHA'),

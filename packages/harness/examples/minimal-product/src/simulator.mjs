@@ -57,6 +57,12 @@ export class Simulator {
     if (row.state.status !== 'expired') throw new SimulatorError('session is already complete');
     return this.#snapshot(row, 'expired');
   }
+  async retrieveState(type, objectId) {
+    const observedAt = new Date().toISOString(), { state } = await this.get(type, objectId);
+    if (type === 'subscription') return { status: state.status, observedAt };
+    const status = { succeeded: 'paid', processing: 'pending', canceled: 'canceled' }[state.status] ?? 'unknown';
+    return status === 'paid' ? { status, observedAt, amountMinor: state.amount, currency: state.currency, refundedMinor: state.refunded } : { status, observedAt };
+  }
   async createPortalSession({ customerExternalId, returnUrl }) {
     const { id: portalId } = await this.#insert('portal', 'bps', customerExternalId, { returnUrl, expiresAt: Date.now() + 600_000 });
     return { url: this.publicOrigin + '/simulator/portal?session=' + portalId };
@@ -71,9 +77,10 @@ export class Simulator {
     await response.body?.cancel();
     return { type, status: response.status };
   }
-  /** outcome: paid, pending (asynchronous method), confirm or fail (a pending one). `deliver:false` loses the checkout webhook. */
-  async complete(sessionId, outcome, { amountMinor, currency, deliver = true }) {
+  /** outcome: paid, pending (asynchronous method), confirm or fail (a pending one). `deliver` and `deliverPayment` set to false lose webhooks. */
+  async complete(sessionId, outcome, { amountMinor, currency, deliver = true, deliverPayment = true }) {
     const session = await this.get('session', sessionId), subscription = session.state.request.mode === 'subscription', delivered = [];
+    if ((outcome === 'paid' || outcome === 'pending') && session.state.status !== 'open') throw new SimulatorError('session is no longer open');
     if (session.state.status === 'open' && Date.parse(session.state.request.expiresAt) <= Date.now()) throw new SimulatorError('session expired');
     let row, type;
     if (outcome === 'paid' || outcome === 'pending') {
@@ -89,16 +96,51 @@ export class Simulator {
     } else throw new SimulatorError('unknown outcome');
     if (!row) throw new SimulatorError('session was already used');
     if (deliver) delivered.push(await this.#emit(sessionId, type, this.#wire(row)));
+    if (!deliverPayment) return { delivered };
     if (subscription && outcome !== 'confirm') delivered.push(await this.#subscriptionEvent(row.state.resource));
     if (row.state.payment_status === 'paid') {
       const payment = subscription ? (await this.#insert('payment', 'pi', session.customer_id, { request: {}, status: 'succeeded', amount: amountMinor, currency, refunded: 0 }, 'payment:' + sessionId)).id : row.state.resource;
       delivered.push(await this.#emit(payment, 'payment_intent.succeeded', { id: payment, customer: session.customer_id, status: 'succeeded', amount: amountMinor, amount_received: amountMinor, currency: currency.toLowerCase() }));
+      if (subscription) {
+        const invoice = await this.#insert('invoice', 'in', session.customer_id, { request: {}, status: 'paid', amount: amountMinor, currency, number: null }, 'invoice:' + sessionId);
+        delivered.push(await this.#invoiceEvent(invoice.id, 'invoice.paid', row.state.resource));
+      }
     }
     return { delivered };
   }
   async #subscriptionEvent(subscriptionId) {
     const { customer_id: customer, state } = await this.get('subscription', subscriptionId);
     return this.#emit(subscriptionId, state.status === 'canceled' ? 'customer.subscription.deleted' : 'customer.subscription.updated', { id: subscriptionId, customer, status: state.status });
+  }
+  async #invoiceEvent(invoiceId, type, subscription) {
+    const { customer_id: customer, state } = await this.get('invoice', invoiceId), now = seconds();
+    return this.#emit(invoiceId, type, {
+      id: invoiceId, customer, status: state.status, number: 'SIM-' + invoiceId.slice(-8).toUpperCase(), currency: state.currency.toLowerCase(), created: state.createdAt ?? now,
+      amount_due: state.amount, amount_paid: state.status === 'paid' ? state.amount : 0, hosted_invoice_url: this.publicOrigin + '/simulator/invoice?id=' + invoiceId,
+      ...(state.dueAt ? { due_date: state.dueAt } : {}), ...(subscription ? { parent: { subscription_details: { subscription } } } : {}),
+    });
+  }
+  async createInvoice({ idempotencyKey, customerExternalId, currency, daysUntilDue }) {
+    const now = seconds();
+    return { id: (await this.#insert('invoice', 'in', customerExternalId, { request: { currency, daysUntilDue }, status: 'draft', amount: 0, currency, createdAt: now, dueAt: now + daysUntilDue * 86_400 }, idempotencyKey)).id };
+  }
+  async addInvoiceItem({ idempotencyKey, invoiceId, customerExternalId, amountMinor, description }) {
+    const { id: itemId } = await this.#insert('invoice_item', 'ii', customerExternalId, { request: { invoiceId, amountMinor, description } }, idempotencyKey);
+    await this.#move(invoiceId, 'status', ['draft'], { amount: amountMinor, description });
+    return { id: itemId };
+  }
+  async finalizeInvoice({ invoiceId }) {
+    if (await this.#move(invoiceId, 'status', ['draft'], { status: 'open' })) await this.#invoiceEvent(invoiceId, 'invoice.finalized');
+    return { url: this.publicOrigin + '/simulator/invoice?id=' + invoiceId };
+  }
+  async payInvoice(invoiceId) {
+    const invoice = await this.#move(invoiceId, 'status', ['open'], { status: 'paid' });
+    if (!invoice) throw new SimulatorError('invoice is not open');
+    const { amount, currency } = invoice.state, payment = await this.#insert('payment', 'pi', invoice.customer_id, { request: {}, status: 'succeeded', amount, currency, refunded: 0 }, 'invoice-payment:' + invoiceId);
+    return { delivered: [
+      await this.#emit(payment.id, 'payment_intent.succeeded', { id: payment.id, customer: invoice.customer_id, status: 'succeeded', amount, amount_received: amount, currency: currency.toLowerCase() }),
+      await this.#invoiceEvent(invoiceId, 'invoice.paid'),
+    ] };
   }
   async portal(portalId) {
     const portal = await this.get('portal', portalId);

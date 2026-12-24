@@ -24,7 +24,8 @@ const instant = (value: unknown): string | null => value === null || value === u
 export async function applyInvoiceEvent(tx: SqlTransaction, scope: PaymentInboxScope, tenantId: string, event: InvoiceEvent): Promise<{ applied: boolean }> {
   if (event.gateway !== scope.gateway) throw new Error('invoice provider mismatch');
   if (!/^[A-Z]{3}$/.test(event.currency) || ![event.amountDueMinor, event.amountPaidMinor].every(x => Number.isSafeInteger(x) && x >= 0)) throw new Error('invalid invoice amount');
-  if (event.hostedUrl !== undefined && !/^https:\/\//.test(event.hostedUrl)) throw new Error('invalid invoice url');
+  // Loopback is accepted for local simulators only.
+  if (event.hostedUrl !== undefined && !/^(https:\/\/|http:\/\/127\.0\.0\.1[:/])/.test(event.hostedUrl)) throw new Error('invalid invoice url');
   const failed = event.action === 'invoice.payment_failed';
   const { rows } = await tx.query(`INSERT INTO product_invoice_v1 AS i (product_id,gateway,provider_account_id,environment,invoice_id,tenant_id,subscription_id,number,status,
       amount_due_minor,amount_paid_minor,currency,hosted_url,due_at,issued_at,payment_failed_at,last_event_at)

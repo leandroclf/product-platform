@@ -1,0 +1,39 @@
+# Prometheus rules. Where they are sent is decided by each product's environment.
+groups:
+  - name: product
+    rules:
+      - alert: ProductWorkerStopped
+        expr: 'product_worker_heartbeat_age_seconds > 60'
+        for: 2m
+        labels: { severity: critical }
+        annotations: { runbook: 'ops/RUNBOOK.md#productworkerstopped' }
+      - alert: ProductPaymentQueueStuck
+        expr: 'product_queue_oldest_pending_age_seconds{queue="payment_inbox"} > 300'
+        for: 5m
+        labels: { severity: critical }
+        annotations: { runbook: 'ops/RUNBOOK.md#productpaymentqueuestuck' }
+      - alert: ProductDeadLetter
+        expr: 'product_queue_messages{state="dead_letter"} > 0'
+        for: 1m
+        labels: { severity: warning }
+        annotations: { runbook: 'ops/RUNBOOK.md#productdeadletter' }
+      - alert: ProductDeliveryQueueStuck
+        expr: 'product_queue_oldest_pending_age_seconds{queue="outbox"} > 1800'
+        for: 10m
+        labels: { severity: warning }
+        annotations: { runbook: 'ops/RUNBOOK.md#productdeliveryqueuestuck' }
+      - alert: ProductCheckoutOverdue
+        expr: 'product_checkout_overdue > 0'
+        for: 15m
+        labels: { severity: critical }
+        annotations: { runbook: 'ops/RUNBOOK.md#productcheckoutoverdue' }
+      - alert: ProductReconciliationPending
+        expr: 'product_payment_reconciliation_pending > 0'
+        for: 2h
+        labels: { severity: warning }
+        annotations: { runbook: 'ops/RUNBOOK.md#productreconciliationpending' }
+      - alert: ProductWebhookRejected
+        expr: 'increase(product_webhook_rejected_total[15m]) > 5'
+        for: 5m
+        labels: { severity: warning }
+        annotations: { runbook: 'ops/RUNBOOK.md#productwebhookrejected' }

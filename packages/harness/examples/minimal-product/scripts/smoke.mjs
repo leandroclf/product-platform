@@ -1,6 +1,6 @@
 // End-to-end check through the published port, using only synthetic data.
 import assert from 'node:assert/strict';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -26,7 +26,7 @@ export async function smoke(localDir, port) {
   const { call, webhook, admin } = await client(localDir, port), run = randomBytes(5).toString('hex'), steps = [];
   const step = async (name, work) => { await work(); steps.push(name); };
   const tenantId = 'smoke-' + run, now = Math.floor(Date.now() / 1000);
-  let key, customer, subscriptionId;
+  let key, customer, subscriptionId, revoked;
   const access = async () => (await call('GET', '/access', { key })).body;
   const totals = async () => (await call('GET', '/finance', { key })).body.totals[0];
   const received = async event => (await call('GET', '/admin/received', { key: admin })).body.events.find(x => x.account === tenantId && x.event === event)?.total ?? 0;
@@ -72,8 +72,9 @@ export async function smoke(localDir, port) {
   });
   await step('a purchase whose webhook was lost is recovered', async () => {
     const other = await newTenant('lost'), { session: lost } = await buy(other, 'p1', 'pack');
-    await finish(lost, 'paid', { deliver: false }); assert.equal((await accessOf(other)).allowed, false);
+    await finish(lost, 'paid', { deliver: false, deliverPayment: false }); assert.equal((await accessOf(other)).allowed, false);
     await eventually(async () => (await accessOf(other)).allowed, 'checkout verification'); assert.equal((await accessOf(other)).planId, 'pack');
+    assert.equal((await call('GET', '/finance', { key: other })).body.totals[0].paidMinor, 1900);
   });
   await step('an asynchronous payment grants access only when confirmed', async () => {
     const other = await newTenant('async'), { session: slow } = await buy(other, 'p1', 'pro');
@@ -120,16 +121,53 @@ export async function smoke(localDir, port) {
     await webhook('evt_late_' + run, 'customer.subscription.updated', { id: subscriptionId, customer, status: 'active' }, { created: now - 30 });
     await new Promise(resolve => setTimeout(resolve, 1500)); assert.equal((await access()).reason, 'inactive');
   });
+  await step('a business invoice is issued once, listed and paid', async () => {
+    const other = await newTenant('b2b'), body = { requestId: 'inv-' + run, tenantId: 'b2b-' + run, amountMinor: 250000, currency: 'BRL', description: 'Consultoria', daysUntilDue: 15 };
+    const issued = await call('POST', '/admin/invoices', { key: admin, body }); assert.equal(issued.status, 201, JSON.stringify(issued.body)); assert.deepEqual((await call('POST', '/admin/invoices', { key: admin, body })).body, issued.body);
+    const list = async () => (await call('GET', '/invoices', { key: other })).body.invoices; assert.deepEqual((await list()).map(x => [x.status, x.amountDueMinor]), [['open', 250000]]);
+    assert.equal((await call('POST', '/account/close', { key: other, body: { confirm: 'b2b-' + run } })).body.blockers[0], 'unpaid_invoice');
+    await call('POST', '/simulator/invoice', { body: { id: issued.body.invoiceId, pay: true } }); assert.equal((await list())[0].status, 'paid');
+    assert.deepEqual((await call('GET', '/invoices', { key })).body.invoices.map(x => x.amountDueMinor), [4900], 'another account sees only its own');
+  });
+  const origin = 'http://127.0.0.1:' + port;
+  await step('keys rotate, roles hold and sessions end with the key', async () => {
+    const first = await newTenant('keys'), member = (await call('POST', '/keys', { key: first, body: { role: 'member', label: 'uso' } })).body, second = (await call('POST', '/keys', { key: first, body: { role: 'owner', label: 'nova' } })).body;
+    for (const [method, path] of [['GET', '/keys'], ['GET', '/export'], ['POST', '/checkout'], ['POST', '/account/close']]) assert.equal((await call(method, path, { key: member.key, body: method === 'POST' ? {} : undefined })).status, 403, path);
+    assert.equal((await call('GET', '/access', { key: member.key })).status, 200);
+    const login = await fetch(origin + '/session', { method: 'POST', headers: { origin }, body: JSON.stringify({ key: first }) }), cookie = login.headers.get('set-cookie').split(';')[0]; assert.match(login.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/); assert.ok(!cookie.includes(first));
+    assert.equal((await call('GET', '/access', { headers: { cookie } })).status, 200); assert.equal((await call('POST', '/portal', { body: {}, headers: { cookie, origin: 'https://evil.test' } })).status, 403); assert.equal((await call('POST', '/portal', { body: {}, headers: { cookie } })).status, 403);
+    const old = (await call('GET', '/keys', { key: second.key })).body.keys.find(x => x.label === 'original'); assert.equal((await call('POST', '/keys/revoke', { key: second.key, body: { keyId: old.keyId } })).body.result, 'revoked');
+    assert.equal((await call('GET', '/access', { key: first })).status, 401); assert.equal((await call('GET', '/access', { headers: { cookie } })).status, 401); assert.equal((await call('POST', '/keys/revoke', { key: second.key, body: { keyId: second.keyId } })).body.result, 'last_owner');
+    assert.deepEqual((await call('GET', '/audit', { key: second.key })).body.entries.map(x => x.action), ['api_key.revoked', 'api_key.issued', 'api_key.issued', 'account.created']);
+    revoked = first;
+  });
+  await step('export is complete and a closed account is out but still accountable', async () => {
+    const other = await newTenant('bye'), { session: last } = await buy(other, 'p1', 'pack'); await finish(last, 'paid'); await eventually(async () => (await accessOf(other)).allowed, 'pack');
+    const data = (await call('GET', '/export', { key: other })).body; assert.ok(data.sections.ledger.length === 1 && data.sections.checkouts.length === 1); assert.ok(!JSON.stringify(data).includes(other) && !JSON.stringify(data).includes('sha256'));
+    assert.equal((await call('POST', '/account/close', { key: other, body: { confirm: 'x' } })).status, 400); assert.equal((await call('POST', '/account/close', { key: other, body: { confirm: 'bye-' + run } })).body.closed, true);
+    assert.equal((await call('GET', '/access', { key: other })).status, 401); const pi = data.sections.ledger[0].external_resource_id, customerId = data.sections.purchases.length && 'cus_local_' + createHash('sha256').update('bye-' + run).digest('hex').slice(0, 24);
+    assert.equal((await webhook('evt_bye_' + run, 'charge.refunded', { id: 'ch_bye', customer: customerId, payment_intent: pi, status: 'succeeded', amount: 1900, amount_refunded: 1900, refunded: true, currency: 'brl' })).status, 200, 'late refund is still recorded');
+  });
+  await step('pages are served with a strict policy', async () => {
+    for (const path of ['/', '/app.js', '/ui.js', '/style.css', '/simulator/checkout']) { const page = await fetch(origin + path); assert.equal(page.status, 200, path); assert.match(page.headers.get('content-security-policy'), /default-src 'none'; script-src 'self'/); await page.body.cancel(); }
+  });
+  await step('abuse is limited without blocking the provider or other accounts', async () => {
+    let limited = 0; for (let i = 0; i < 70; i++) if ((await call('GET', '/access', { key: 'guess-' + i })).status === 429) limited++;
+    assert.ok(limited > 0); assert.equal((await call('GET', '/access', { key })).status, 200);
+    assert.equal((await webhook('evt_burst_' + run, 'customer.subscription.updated', { id: subscriptionId, customer, status: 'active' }, { created: now - 31 })).status, 200);
+  });
   // Kept so that later runs can prove the data survived recreation and rollback.
-  writeFileSync(join(localDir, 'smoke.json'), JSON.stringify({ key, totals: await totals() }), { mode: 0o600 });
+  writeFileSync(join(localDir, 'smoke.json'), JSON.stringify({ key, revoked, totals: await totals() }), { mode: 0o600 });
   return steps;
 }
 
 export async function verifyPersisted(localDir, port) {
   const file = join(localDir, 'smoke.json');
   if (!existsSync(file)) return null;
-  const { key, totals } = JSON.parse(readFileSync(file, 'utf8')), { call } = await client(localDir, port);
+  const { key, revoked, totals } = JSON.parse(readFileSync(file, 'utf8')), { call } = await client(localDir, port);
   const current = await call('GET', '/finance', { key });
   assert.equal(current.status, 200); assert.deepEqual(current.body.totals[0], totals, 'financial records changed across versions');
+  // Also true after a rollback to a version without key management.
+  if (revoked) assert.equal((await call('GET', '/access', { key: revoked })).status, 401, 'a revoked key works again');
   return 'financial records preserved';
 }
