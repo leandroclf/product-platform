@@ -3,7 +3,7 @@
 - [x] Contrato `checkout-event/v1`, corpus de 14 casos e runner no kit.
 - [x] Migrations `007_checkout.sql` e `010_checkout_recovery.sql`.
 - [x] `beginCheckout`, `recordCheckout`, `applyCheckoutEvent` e acesso por venda avulsa.
-- [x] Adapter: `createCheckoutSession`, `createPortalSession`, `normalizeCheckout` e versão da API opcional.
+- [x] Adapter `StripeCheckout`: `createSession`, `createPortalSession`, `normalize` e versão da API opcional.
 - [x] Catálogo de ofertas e plano retirado de venda sem afetar quem já paga.
 - [x] Criação do cliente no provedor, `claimCheckoutsToVerify`, consulta da sessão no adapter e métrica de sessão sem desfecho.
 - [x] Recuperação sem webhook: `verifyCheckout` consulta a sessão e o recurso, aplica estado e ledger, e `resolved_at` encerra a conferência.

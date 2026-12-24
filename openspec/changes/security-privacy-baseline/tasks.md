@@ -5,3 +5,4 @@
 - [x] SBOM CycloneDX por `npm run sbom`.
 - [x] `SECURITY.md` e modelo de ameaças do harness.
 - [ ] Varredura de vulnerabilidades da imagem não foi executada.
+- [ ] Exclusão dos dados de uma conta encerrada: depende dos prazos de retenção, que são decisão do proprietário.

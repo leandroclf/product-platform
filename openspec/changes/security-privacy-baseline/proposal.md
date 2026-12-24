@@ -8,7 +8,7 @@ Um comprador pergunta como o produto contém abuso, o que acontece com os dados 
 
 - Limite de requisições por credencial e por origem.
 - Exportação dos dados do tenant e encerramento da conta.
-- Inventário de componentes (SBOM) por artefato.
+- Inventário de componentes (SBOM) gerado sob demanda a partir do lock.
 - Modelo de ameaças e canal de relato de vulnerabilidade.
 
 ## Aceite

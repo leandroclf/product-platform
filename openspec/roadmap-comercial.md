@@ -26,7 +26,7 @@ real em teste) → DISTRIBUTED (release) → PRODUCTION. BLOCKED cita evidência
 | C3 | [Chaves e auditoria](changes/account-keys-audit/proposal.md) | trocar credencial sem parar o uso | módulo `core` | C0 | OFFLINE |
 | C4 | [Área do cliente](changes/customer-area/proposal.md) | conhecer, comprar e administrar pela tela | #103 | C1, C2, C3, C6 | OFFLINE |
 | C5 | [Operação](changes/operations-readiness/proposal.md) | reconciliar, restaurar backup, receber alerta | #58, limites de S2 | C1, C3, C6 | OFFLINE |
-| C6 | [Segurança e privacidade](changes/security-privacy-baseline/proposal.md) | exportar e excluir dados; conter abuso | #102, #103 | C1, C2, C3 | OFFLINE |
+| C6 | [Segurança e privacidade](changes/security-privacy-baseline/proposal.md) | exportar os dados e encerrar a conta; conter abuso | #102, #103 | C1, C2, C3 | OFFLINE |
 | C7 | [Pacote de release](changes/release-package/proposal.md) | adotar a versão com guia e prova de origem | #105 | C1 a C6 | OFFLINE |
 
 Evidência de OFFLINE: 117 testes em PostgreSQL 16.16, 19 passos de smoke, percurso em Chrome, rollback e restauração ensaiados em

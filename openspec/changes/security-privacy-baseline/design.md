@@ -9,4 +9,4 @@ O encerramento marca a conta, revoga as chaves e apaga os rótulos. O id do clie
 estorno tardio não chegaria ao ledger. Por quanto tempo manter esse vínculo, e quando apagar o cliente no provedor, é decisão de
 retenção do proprietário. O ledger guarda só o id interno, que o produto não deve derivar de dado pessoal.
 
-A SBOM é gerada por `npm sbom` no formato CycloneDX, a partir do lock, e acompanha o artefato com checksum. Publicá-la na release exige mudar o workflow, em PR separado.
+A SBOM é gerada por `npm sbom` no formato CycloneDX, a partir do lock e sob demanda. Anexá-la ao build e publicá-la na release exigem mudar o workflow, em PR separado.
