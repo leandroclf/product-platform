@@ -6,9 +6,12 @@ import { join } from 'node:path';
 
 export async function client(localDir, port) {
   const secret = name => readFileSync(join(localDir, 'secrets', name), 'utf8').trim(), origin = 'http://127.0.0.1:' + port;
-  const call = async (method, path, { key, body, headers = {} } = {}) => {
+  const call = async (method, path, options = {}, patience = 2) => {
+    const { key, body, headers = {}, wait = true } = options;
     const response = await fetch(origin + path, { method, signal: AbortSignal.timeout(10_000), headers: { ...(key ? { authorization: 'Bearer ' + key } : {}), ...headers }, body: typeof body === 'string' ? body : body && JSON.stringify(body) });
     const text = await response.text();
+    // An earlier run may have used up a limit in the same minute.
+    if (response.status === 429 && wait && patience > 0 && response.headers.has('retry-after')) { await new Promise(resolve => setTimeout(resolve, Number(response.headers.get('retry-after')) * 1000 + 100)); return call(method, path, options, patience - 1); }
     return { status: response.status, body: response.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text };
   };
   const webhook = (id, type, object, { created = Math.floor(Date.now() / 1000), key = secret('webhook_secret') } = {}) => {
@@ -75,6 +78,9 @@ export async function smoke(localDir, port) {
     await finish(lost, 'paid', { deliver: false, deliverPayment: false }); assert.equal((await accessOf(other)).allowed, false);
     await eventually(async () => (await accessOf(other)).allowed, 'checkout verification'); assert.equal((await accessOf(other)).planId, 'pack');
     assert.equal((await call('GET', '/finance', { key: other })).body.totals[0].paidMinor, 1900);
+    const silent = await newTenant('silent'), { session: unseen } = await buy(silent, 'p1', 'pro'); await finish(unseen, 'paid', { deliver: false, deliverPayment: false });
+    assert.equal((await buy(silent, 'p2', 'starter', { replace: true })).body.state, 'subscription_exists', 'replacing a session that was already paid');
+    await eventually(async () => (await accessOf(silent)).planId === 'pro', 'subscription verification'); await eventually(async () => (await call('GET', '/admin/received', { key: admin })).body.events.some(x => x.account === 'silent-' + run && x.event === 'subscription_changed'), 'event of a recovered subscription');
   });
   await step('an asynchronous payment grants access only when confirmed', async () => {
     const other = await newTenant('async'), { session: slow } = await buy(other, 'p1', 'pro');
@@ -152,7 +158,7 @@ export async function smoke(localDir, port) {
     for (const path of ['/', '/app.js', '/ui.js', '/style.css', '/simulator/checkout']) { const page = await fetch(origin + path); assert.equal(page.status, 200, path); assert.match(page.headers.get('content-security-policy'), /default-src 'none'; script-src 'self'/); await page.body.cancel(); }
   });
   await step('abuse is limited without blocking the provider or other accounts', async () => {
-    let limited = 0; for (let i = 0; i < 70; i++) if ((await call('GET', '/access', { key: 'guess-' + i })).status === 429) limited++;
+    let limited = 0; for (let i = 0; i < 70; i++) if ((await call('GET', '/access', { key: 'guess-' + i, wait: false })).status === 429) limited++;
     assert.ok(limited > 0); assert.equal((await call('GET', '/access', { key })).status, 200);
     assert.equal((await webhook('evt_burst_' + run, 'customer.subscription.updated', { id: subscriptionId, customer, status: 'active' }, { created: now - 31 })).status, 200);
   });

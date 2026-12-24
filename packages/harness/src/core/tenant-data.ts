@@ -39,11 +39,11 @@ export async function closureBlockers(tx: SqlTransaction, scope: PaymentInboxSco
       OR EXISTS (SELECT 1 FROM product_checkout_v1 c JOIN product_purchase_intent_v1 i USING (product_id,gateway,provider_account_id,environment,intent_id)
         WHERE c.product_id=$1 AND c.environment=$2 AND c.tenant_id=$3 AND c.gateway=$4 AND c.provider_account_id=$5 AND c.mode='subscription' AND c.status='complete' AND c.payment_status<>'failed'
           AND NOT EXISTS (SELECT 1 FROM product_payment_state_v1 s WHERE s.product_id=$1 AND s.environment=$2 AND s.gateway=$4 AND s.provider_account_id=$5 AND s.external_resource_id=i.external_resource_id))
-    UNION ALL SELECT 'open_checkout' WHERE EXISTS (SELECT 1 FROM product_checkout_v1 WHERE ${provider} AND status='open')
+    UNION ALL SELECT 'open_checkout' WHERE EXISTS (SELECT 1 FROM product_checkout_v1 WHERE ${provider} AND status='open' AND (session_id IS NOT NULL OR expires_at+interval '1 hour'>clock_timestamp()))
     UNION ALL SELECT 'pending_payment' WHERE EXISTS (SELECT 1 FROM product_payment_state_v1 WHERE ${provider} AND resource_type='payment' AND status IN ('pending','authorized'))
       OR EXISTS (SELECT 1 FROM product_checkout_v1 WHERE ${provider} AND mode='payment' AND status='complete' AND payment_status='unpaid')
     UNION ALL SELECT 'unpaid_invoice' WHERE EXISTS (SELECT 1 FROM product_invoice_v1 WHERE ${provider} AND status NOT IN ('paid','void'))
-      OR EXISTS (SELECT 1 FROM product_invoice_request_v1 WHERE ${provider} AND NOT finalized)`,
+      OR EXISTS (SELECT 1 FROM product_invoice_request_v1 WHERE ${provider} AND NOT finalized AND rejected_at IS NULL)`,
   [requireIdentifier(scope.productId, 'product id'), scope.environment, tenantId, scope.gateway, requireIdentifier(scope.providerAccountId, 'provider account')]);
   return rows.map(x => x.reason as ClosureBlocker);
 }

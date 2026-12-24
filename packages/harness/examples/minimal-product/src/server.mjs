@@ -1,8 +1,8 @@
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import {
-  applyCheckoutEvent, applyInvoiceEvent, assertReturnUrl, beginCheckout, closureBlockers, commitUsage, countOverdueCheckouts, createProductEvent, exportTenant, GatewayError, InvoiceReviewRequired,
-  issueApiKey, issueInvoice, ledgerSummary, listApiKeys, listAudit, listInvoices, monthlyPeriod, PostgresOutbox, PostgresPaymentInbox, readUsage, recordAudit, recordCheckout, rejectCheckout,
+  applyCheckoutEvent, applyInvoiceEvent, assertReturnUrl, beginCheckout, closureBlockers, commitUsage, countOverdueCheckouts, createProductEvent, exportTenant, GatewayError, InvoiceRejected, InvoiceReviewRequired,
+  issueApiKey, issueInvoice, ledgerSummary, listApiKeys, listAudit, listInvoices, monthlyPeriod, PostgresOutbox, PostgresPaymentInbox, readUsage, recordAudit, recordCheckout, rejectCheckout, rejectInvoiceRequest,
   renderMetrics, reserveUsage, resolveAccess, revokeAllApiKeys, StripeAdapter, StripeCheckout, StripeInvoices, validateProductEvent, withTransaction,
 } from '@leandroclf/product-platform-harness';
 import { accounts, sha256 } from './account.mjs';
@@ -38,6 +38,11 @@ async function webhookTenant(object) {
 const tenantIntent = (tenantId, value) => 'intent-' + sha256(JSON.stringify([tenantId, identifier(value, 'intent_id')]));
 const applyCheckout = (tenantId, event) => withTransaction(pool, tx => applyCheckoutEvent(tx, paymentScope, tenantId, event));
 
+/** Read under the lock that the closure also takes: a request authenticated before it must not take effect after it. */
+async function requireOpenAccount(tx, tenantId, keyId) {
+  if ((await tx.query('SELECT 1 FROM app_tenant_closure WHERE tenant_id=$1', [tenantId])).rows.length) reject(403, 'account_closed');
+  if (keyId && !(await tx.query('SELECT 1 FROM product_api_key_v1 WHERE product_id=$1 AND environment=$2 AND key_id=$3 AND revoked_at IS NULL', [outboxScope.productId, environment, keyId])).rows.length) reject(401, 'unauthorized');
+}
 async function createSession(customer, { state, intentId, attempt, ...request }) {
   const session = await provider.createSession({ ...request, intentId, customerExternalId: customer.customerId }).catch(async error => {
     if (error instanceof GatewayError && error.definitive) await withTransaction(pool, tx => rejectCheckout(tx, paymentScope, { intentId, attempt }));
@@ -52,8 +57,7 @@ async function startCheckout(customer, body) {
   const { tenantId } = customer, intentId = tenantIntent(tenantId, body.intentId), back = outcome => assertReturnUrl(publicOrigin + '/?checkout=' + outcome, [publicOrigin]);
   const begin = () => withTransaction(pool, async tx => {
     const decision = await beginCheckout(tx, paymentScope, { intentId, tenantId, offer, successUrl: back('success'), cancelUrl: back('canceled') });
-    // Read under the purchase lock: a request authenticated before the closure must not start a purchase after it.
-    if ((await tx.query('SELECT 1 FROM app_tenant_closure WHERE tenant_id=$1', [tenantId])).rows.length) reject(403, 'account_closed');
+    await requireOpenAccount(tx, tenantId);
     if (decision.state === 'create') await recordAudit(tx, outboxScope, { tenantId, actor: customer.actor, action: 'checkout.started', target: offer.planId });
     return decision;
   }).catch(error => /collision/.test(error.message) ? reject(409, 'intent_conflict') : Promise.reject(error));
@@ -115,6 +119,7 @@ const routes = {
     return [201, await withTransaction(pool, async tx => {
       if (!(await tx.query('SELECT 1 FROM app_tenant t WHERE tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM app_tenant_closure c WHERE c.tenant_id=t.tenant_id)', [tenantId])).rows.length) reject(404, 'unknown_tenant');
       const issued = await issueApiKey(tx, outboxScope, { tenantId, role: 'owner', label: 'recovery' });
+      await requireOpenAccount(tx, tenantId);
       await recordAudit(tx, outboxScope, { tenantId, actor: 'operator', action: 'api_key.issued', target: issued.keyId });
       return issued;
     })];
@@ -124,8 +129,19 @@ const routes = {
     const { requestId, tenantId, amountMinor, currency, description, daysUntilDue } = await readJson(request);
     const { rows } = await pool.query('SELECT customer_id FROM app_tenant t WHERE tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM app_tenant_closure c WHERE c.tenant_id=t.tenant_id)', [identifier(tenantId, 'tenant_id')]);
     if (!rows.length) reject(404, 'unknown_tenant');
-    try { return [201, await issueInvoice(pool, paymentScope, provider, { requestId: identifier(requestId, 'request_id'), tenantId, customerExternalId: rows[0].customer_id, amountMinor, currency, description: String(description ?? ''), daysUntilDue })]; }
-    catch (error) { if (error instanceof InvoiceReviewRequired) reject(409, 'review_required'); if (/^invalid invoice/.test(error.message)) reject(400, 'invalid_invoice'); if (/collision/.test(error.message)) reject(409, 'request_conflict'); throw error; }
+    try { return [201, await issueInvoice(pool, paymentScope, provider, { requestId: identifier(requestId, 'request_id'), tenantId, customerExternalId: rows[0].customer_id, amountMinor, currency, description: String(description ?? ''), daysUntilDue }, tx => requireOpenAccount(tx, tenantId))]; }
+    catch (error) { if (error instanceof InvoiceRejected) reject(409, 'request_rejected'); if (error instanceof InvoiceReviewRequired) reject(409, 'review_required'); if (/^invalid invoice/.test(error.message)) reject(400, 'invalid_invoice'); if (/collision/.test(error.message)) reject(409, 'request_conflict'); throw error; }
+  },
+  // For a request with an unknown outcome, after checking in the provider that no invoice was issued.
+  'POST /admin/invoices/reject': async request => {
+    await account.requireOperator(request, adminKey);
+    const requestId = identifier((await readJson(request)).requestId, 'request_id');
+    return withTransaction(pool, async tx => {
+      const { rows } = await tx.query('SELECT tenant_id FROM product_invoice_request_v1 WHERE product_id=$1 AND gateway=$2 AND provider_account_id=$3 AND environment=$4 AND request_id=$5', [paymentScope.productId, paymentScope.gateway, paymentScope.providerAccountId, environment, requestId]);
+      if (!rows.length || !await rejectInvoiceRequest(tx, paymentScope, requestId)) return [409, { error: 'request_not_pending' }];
+      await recordAudit(tx, outboxScope, { tenantId: rows[0].tenant_id, actor: 'operator', action: 'invoice_request.rejected', target: requestId });
+      return [200, { rejected: true }];
+    });
   },
   'POST /accounts': async request => {
     await account.limit('signup', clientAddress(request), 20, 3600);
@@ -141,10 +157,11 @@ const routes = {
   'GET /account': async request => { const { tenantId, keyId, role } = await account.require(request); return [200, { tenantId, keyId, role }]; },
   'GET /keys': async request => { const { tenantId } = await account.require(request, 'owner'); return [200, { keys: await withTransaction(pool, tx => listApiKeys(tx, outboxScope, tenantId)) }]; },
   'POST /keys': async request => {
-    const { tenantId, actor } = await account.require(request, 'owner'), { role, label, expiresInDays } = await readJson(request);
+    const { tenantId, actor, keyId } = await account.require(request, 'owner'), { role, label, expiresInDays } = await readJson(request);
     return [201, await withTransaction(pool, async tx => {
       const issued = await issueApiKey(tx, outboxScope, { tenantId, role, ...(label === undefined ? {} : { label: String(label) }), ...(expiresInDays === undefined ? {} : { expiresInSeconds: Number(expiresInDays) * 86_400 }) })
         .catch(error => /^invalid api key/.test(error.message) ? reject(400, 'invalid_key_request') : /too many/.test(error.message) ? reject(409, 'too_many_keys') : Promise.reject(error));
+      await requireOpenAccount(tx, tenantId, keyId);
       await recordAudit(tx, outboxScope, { tenantId, actor, action: 'api_key.issued', target: issued.keyId });
       return issued;
     })];
@@ -159,7 +176,8 @@ const routes = {
     const { tenantId, actor } = await account.require(request, 'owner');
     return [200, await withTransaction(pool, async tx => {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-      const data = await exportTenant(tx, paymentScope, tenantId), { rows } = await tx.query('SELECT report_id,created_at FROM app_report WHERE tenant_id=$1 ORDER BY created_at LIMIT 10000', [tenantId]);
+      const data = await exportTenant(tx, paymentScope, tenantId), { rows } = await tx.query('SELECT report_id,created_at FROM app_report WHERE tenant_id=$1 ORDER BY created_at LIMIT 10001', [tenantId]);
+      if (rows.length > 10_000) { rows.length = 10_000; data.truncated.push('reports'); }
       await recordAudit(tx, outboxScope, { tenantId, actor, action: 'account.exported' });
       return { ...data, sections: { ...data.sections, reports: rows } };
     }), { 'content-disposition': 'attachment; filename="dados-da-conta.json"' }];

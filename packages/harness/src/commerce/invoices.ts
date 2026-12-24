@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { PaymentInboxScope } from './postgres-inbox.js';
+import { lockTenantPurchases } from './checkout.js';
+import { GatewayError } from './http.js';
 import { requireIdentifier, safeInteger, withTransaction, type SqlPool, type SqlTransaction } from '../core/transaction.js';
 
 export type InvoiceStatus = 'draft' | 'open' | 'paid' | 'uncollectible' | 'void';
@@ -69,38 +71,84 @@ export interface InvoiceProvider {
   finalizeInvoice(input: { idempotencyKey: string; invoiceId: string }): Promise<{ url: string | null }>;
 }
 export interface InvoiceRequest { requestId: string; tenantId: string; customerExternalId: string; amountMinor: number; currency: 'BRL' | 'USD' | 'EUR'; description: string; daysUntilDue: number }
+export class InvoiceRejected extends Error { constructor() { super('the provider refused this invoice request'); } }
 export class InvoiceReviewRequired extends Error { constructor() { super('invoice step has an unknown outcome; check the provider before repeating'); } }
 
 /**
  * Issues one invoice per request, resuming from the last recorded step. Taxes are not calculated.
  * The provider forgets idempotency keys after 24 hours, so an unanswered step older than 23 hours is never repeated.
+ * `authorize` runs once, under the tenant's purchase lock, before the request is recorded; throw there for a closed account.
  */
-export async function issueInvoice(pool: SqlPool, scope: PaymentInboxScope, provider: InvoiceProvider, input: InvoiceRequest): Promise<{ invoiceId: string }> {
+export async function issueInvoice(pool: SqlPool, scope: PaymentInboxScope, provider: InvoiceProvider, input: InvoiceRequest, authorize?: (tx: SqlTransaction) => Promise<void>): Promise<{ invoiceId: string }> {
   const { requestId, tenantId, ...request } = input, key = [...parameters(scope), requireIdentifier(requestId, 'invoice request')];
   requireIdentifier(tenantId, 'tenant id'); requireIdentifier(request.customerExternalId, 'customer id');
   if (!Number.isSafeInteger(request.amountMinor) || request.amountMinor <= 0 || !['BRL', 'USD', 'EUR'].includes(request.currency)) throw new Error('invalid invoice amount');
   if (!request.description.trim() || request.description.length > 500 || !Number.isInteger(request.daysUntilDue) || request.daysUntilDue < 1 || request.daysUntilDue > 365) throw new Error('invalid invoice request');
   const load = () => withTransaction(pool, async tx => (await tx.query(`SELECT *,request=$6::jsonb AS same,step_started_at<=clock_timestamp()-interval '23 hours' AS ambiguous
     FROM product_invoice_request_v1 WHERE ${scoped} AND request_id=$5`, [...key, JSON.stringify(request)])).rows[0]);
-  await withTransaction(pool, tx => tx.query(`INSERT INTO product_invoice_request_v1 (product_id,gateway,provider_account_id,environment,request_id,tenant_id,request)
-    VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) ON CONFLICT DO NOTHING`, [...key, tenantId, JSON.stringify(request)]));
+  await withTransaction(pool, async tx => {
+    await lockTenantPurchases(tx, scope, tenantId);
+    await authorize?.(tx);
+    await tx.query(`INSERT INTO product_invoice_request_v1 (product_id,gateway,provider_account_id,environment,request_id,tenant_id,request)
+      VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) ON CONFLICT DO NOTHING`, [...key, tenantId, JSON.stringify(request)]);
+  });
   const stepKey = (step: string) => `invoice:${step}:` + createHash('sha256').update(JSON.stringify(key)).digest('hex');
   const save = (assignment: string, values: unknown[]) => withTransaction(pool, tx => tx.query(`UPDATE product_invoice_request_v1 SET ${assignment},step_started_at=clock_timestamp() WHERE ${scoped} AND request_id=$5`, [...key, ...values]));
+
+  const step = <T>(work: Promise<T>): Promise<T> => work.catch(async error => {
+    if (!(error instanceof GatewayError) || !error.definitive) throw error;
+    await withTransaction(pool, tx => rejectInvoiceRequest(tx, scope, requestId));
+    throw new InvoiceRejected();
+  });
 
   for (;;) {
     const row = await load();
     if (!row || row.tenant_id !== tenantId || row.same !== true) throw new Error('invoice request identity collision');
     if (row.finalized) return { invoiceId: row.invoice_id as string };
+    if (row.rejected_at !== null) throw new InvoiceRejected();
     if (row.ambiguous) throw new InvoiceReviewRequired();
     if (row.invoice_id === null) {
-      const { id } = await provider.createInvoice({ idempotencyKey: stepKey('create'), customerExternalId: request.customerExternalId, currency: request.currency, daysUntilDue: request.daysUntilDue });
+      const { id } = await step(provider.createInvoice({ idempotencyKey: stepKey('create'), customerExternalId: request.customerExternalId, currency: request.currency, daysUntilDue: request.daysUntilDue }));
       await save('invoice_id=$6', [requireIdentifier(id, 'invoice id')]);
     } else if (row.item_id === null) {
-      const { id } = await provider.addInvoiceItem({ idempotencyKey: stepKey('item'), invoiceId: row.invoice_id as string, customerExternalId: request.customerExternalId, amountMinor: request.amountMinor, currency: request.currency, description: request.description });
+      const { id } = await step(provider.addInvoiceItem({ idempotencyKey: stepKey('item'), invoiceId: row.invoice_id as string, customerExternalId: request.customerExternalId, amountMinor: request.amountMinor, currency: request.currency, description: request.description }));
       await save('item_id=$6', [requireIdentifier(id, 'invoice item id')]);
     } else {
-      await provider.finalizeInvoice({ idempotencyKey: stepKey('finalize'), invoiceId: row.invoice_id as string });
+      const { url } = await step(provider.finalizeInvoice({ idempotencyKey: stepKey('finalize'), invoiceId: row.invoice_id as string }));
+      const issuedAt = new Date(row.created_at as string | Date);
+      // Visible even if the webhook is lost. Dated at the request, so any real event replaces it.
+      await withTransaction(pool, tx => applyInvoiceEvent(tx, scope, tenantId, {
+        gateway: 'stripe', externalEventId: 'issued:' + requestId, action: 'invoice.issued', occurredAt: issuedAt.toISOString(), issuedAt: issuedAt.toISOString(), invoiceId: row.invoice_id as string,
+        customerId: request.customerExternalId, status: 'open', amountDueMinor: request.amountMinor, amountPaidMinor: 0, currency: request.currency,
+        dueAt: new Date(issuedAt.getTime() + request.daysUntilDue * 86_400_000).toISOString(), ...(url === null ? {} : { hostedUrl: url }),
+      }));
       await save('finalized=true', []);
     }
   }
+}
+
+/** Ends a request that will not produce an invoice. For an ambiguous one, call it only after checking the provider. */
+export async function rejectInvoiceRequest(tx: SqlTransaction, scope: PaymentInboxScope, requestId: string): Promise<boolean> {
+  return (await tx.query(`UPDATE product_invoice_request_v1 SET rejected_at=COALESCE(rejected_at,clock_timestamp()) WHERE ${scoped} AND request_id=$5 AND NOT finalized RETURNING request_id`,
+    [...parameters(scope), requireIdentifier(requestId, 'invoice request')])).rows.length > 0;
+}
+
+/** Checks unsettled invoices without news for `intervalSeconds`, at most once per interval each. */
+export async function reconcileInvoices(pool: SqlPool, scope: PaymentInboxScope, provider: { retrieveInvoice(id: string): Promise<InvoiceEvent> }, options: { limit?: number; intervalSeconds?: number } = {}): Promise<{ checked: number; failed: number }> {
+  const { limit = 5, intervalSeconds = 86_400 } = options;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500 || !Number.isInteger(intervalSeconds) || intervalSeconds < 1) throw new Error('invalid invoice reconciliation policy');
+  const { rows } = await withTransaction(pool, tx => tx.query(`WITH due AS MATERIALIZED (SELECT invoice_id FROM product_invoice_v1
+      WHERE ${scoped} AND status IN ('draft','open','uncollectible') AND last_event_at<statement_timestamp()-($6::integer*interval '1 second')
+        AND (next_check_at IS NULL OR next_check_at<=statement_timestamp()) ORDER BY last_event_at LIMIT $5 FOR UPDATE SKIP LOCKED)
+    UPDATE product_invoice_v1 i SET next_check_at=clock_timestamp()+($6::integer*interval '1 second') FROM due
+    WHERE i.product_id=$1 AND i.gateway=$2 AND i.provider_account_id=$3 AND i.environment=$4 AND i.invoice_id=due.invoice_id RETURNING i.invoice_id,i.tenant_id`, [...parameters(scope), limit, intervalSeconds]));
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      const event = await provider.retrieveInvoice(row.invoice_id as string);
+      if (event.invoiceId !== row.invoice_id) throw new Error('provider returned a different invoice');
+      await withTransaction(pool, tx => applyInvoiceEvent(tx, scope, row.tenant_id as string, event));
+    } catch { failed++; }
+  }
+  return { checked: rows.length, failed };
 }

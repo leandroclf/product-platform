@@ -1,4 +1,4 @@
-import { applyPaymentEvent, claimCheckoutsToVerify, createProductEvent, PostgresOutbox, PostgresPaymentInbox, runReconciliation, verifyCheckout, withTransaction } from '@leandroclf/product-platform-harness';
+import { applyPaymentEvent, claimCheckoutsToVerify, createProductEvent, PostgresOutbox, PostgresPaymentInbox, reconcileInvoices, runReconciliation, verifyCheckout, withTransaction } from '@leandroclf/product-platform-harness';
 import { errorCode, eventContext, log, openPool, outboxScope, paymentScope, reconcileStaleSeconds, required, secret, verifyAfterSeconds } from './config.mjs';
 import { Simulator } from './simulator.mjs';
 
@@ -22,16 +22,16 @@ async function deliver({ messageId, payload }, signal) {
 const provider = new Simulator(pool), verifyEveryMs = Math.min(verifyAfterSeconds, 60) * 1000;
 const subscriptionEvent = (tx, id, tenantId, outcome) => outbox.enqueueProductEvent(tx, outboxScope, id, createProductEvent(eventContext, 'subscription_changed', { account_id: tenantId, outcome }));
 /** Asks the provider about sessions without a known payment, flagged resources and silent subscriptions. One failure never stops the others. */
+const onChange = async (tx, x) => { if (x.type === 'subscription') await subscriptionEvent(tx, `checked:${x.resourceId}:${x.status}:${Date.now()}`, x.tenantId, x.status); };
 async function askProvider() {
   for (const claimed of await withTransaction(pool, tx => claimCheckoutsToVerify(tx, paymentScope, { limit: 5, retrySeconds: verifyAfterSeconds }))) {
-    try { const { status, resolved } = await verifyCheckout(pool, paymentScope, provider, claimed); if (resolved) log('checkout_verified', { status }); }
+    try { const { status, resolved } = await verifyCheckout(pool, paymentScope, provider, claimed, { onChange }); if (resolved) log('checkout_verified', { status }); }
     catch (error) { log('checkout_verification_failed', { code: errorCode(error) }); }
   }
-  const result = await runReconciliation(pool, paymentScope, provider, {
-    staleSeconds: reconcileStaleSeconds,
-    onChange: (tx, x) => x.type === 'subscription' ? subscriptionEvent(tx, `reconciled:${x.resourceId}:${x.status}:${Date.now()}`, x.tenantId, x.status) : undefined,
-  });
+  const result = await runReconciliation(pool, paymentScope, provider, { staleSeconds: reconcileStaleSeconds, onChange });
   if (result.checked) log('reconciliation', result);
+  const invoices = await reconcileInvoices(pool, paymentScope, provider);
+  if (invoices.checked) log('invoice_reconciliation', invoices);
 }
 
 log('worker_started');

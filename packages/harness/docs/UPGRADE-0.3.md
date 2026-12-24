@@ -13,7 +13,7 @@ A normalização mudou. Confira a tabela em [DURABLE-RUNTIME.md](DURABLE-RUNTIME
 A `0.2.1` não tinha schema, então não há dado do harness para migrar. As tabelas começam com `product_` e nenhuma migration toca em outras tabelas.
 
 1. Faça backup.
-2. Aplique `001` a `012`. Todas são aditivas; `010` troca um índice de uma tabela criada em `007`.
+2. Aplique `001` a `013` **antes** de o produto usar as tabelas. Com elas vazias, os índices são imediatos; em tabelas grandes, `010` e `012` bloqueariam leituras enquanto rodam.
 3. Se você já testou uma candidata com inbox, esvazie-a antes. Este resultado precisa ser zero:
 
 ```sql

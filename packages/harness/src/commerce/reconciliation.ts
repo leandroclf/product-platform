@@ -1,7 +1,8 @@
 import type { PaymentInboxScope } from './postgres-inbox.js';
 import type { ProviderState } from './types.js';
+import type { ReconciliationChange } from './checkout.js';
 import { applyProviderState } from '../economics/financial-records.js';
-import { requireIdentifier, withTransaction, type SqlPool, type SqlTransaction } from '../core/transaction.js';
+import { requireIdentifier, withTransaction, type SqlPool } from '../core/transaction.js';
 
 export interface ReconciliationOptions {
   /** Provider calls per run. Keep it small: they are sequential. */
@@ -9,8 +10,7 @@ export interface ReconciliationOptions {
   retrySeconds?: number;
   /** A live subscription without news for this long is checked too, so that a lost cancellation does not grant access forever. */
   staleSeconds?: number;
-  /** Runs in the same transaction when the check changed the status, e.g. to enqueue a product event. */
-  onChange?: (tx: SqlTransaction, resource: { resourceId: string; type: 'payment' | 'subscription'; tenantId: string; status: string }) => Promise<void>;
+  onChange?: ReconciliationChange;
 }
 const scoped = 'product_id=$1 AND gateway=$2 AND provider_account_id=$3 AND environment=$4';
 
@@ -38,7 +38,10 @@ export async function runReconciliation(pool: SqlPool, scope: PaymentInboxScope,
         await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [JSON.stringify([...args, resource.resourceId])]);
         const before = await read(); await applyProviderState(tx, scope, resource, state); const after = await read();
         if (after.status !== before.status) await onChange?.(tx, { ...resource, status: after.status as string });
-        return after.needs_reconciliation ? 1 : 0;
+        if (after.needs_reconciliation) return 1;
+        // A resource flagged later must not wait for the daily turn of a silent subscription.
+        await tx.query(`UPDATE product_payment_state_v1 SET next_check_at=NULL WHERE ${scoped} AND external_resource_id=$5`, [...args, resource.resourceId]);
+        return 0;
       });
     } catch { failed++; }
   }

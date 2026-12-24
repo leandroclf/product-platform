@@ -6,7 +6,7 @@ import { openDatabase } from './support/database.mjs';
 const scope = { productId: 'fixture-product', providerAccountId: 'fixture-account', gateway: 'stripe', environment: 'sandbox' };
 const pro = { planId: 'pro', mode: 'subscription', priceId: 'price_pro' }, pack = { planId: 'pack', mode: 'payment', priceId: 'price_pack' };
 let db, pool, sequence = 0;
-before(async () => { db = await openDatabase(['002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '006_refund_reversal.sql', '007_checkout.sql', '010_checkout_recovery.sql']); pool = db.pool(); });
+before(async () => { db = await openDatabase(['002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '006_refund_reversal.sql', '007_checkout.sql', '008_invoices.sql', '010_checkout_recovery.sql']); pool = db.pool(); });
 after(() => db.destroy());
 const run = work => withTransaction(pool, work);
 const begin = (tenantId, intentId, offer = pro, extra = {}) => run(tx => beginCheckout(tx, scope, { intentId, tenantId, offer, successUrl: 'https://app.test/ok', cancelUrl: 'https://app.test/no', ...extra }));
@@ -146,4 +146,14 @@ test('refused checkouts leave no intent and a bound intent is not sold again', a
   await begin('t-tidy', 'i-t1'); await begin('t-tidy', 'i-t2'); assert.equal((await db.query("SELECT 1 FROM product_purchase_intent_v1 WHERE intent_id='i-t2'")).rows.length, 0);
   await run(async tx => { await beginPurchase(tx, scope, { intentId: 'i-prior', tenantId: 't-prior', planId: 'pro' }); await bindPurchase(tx, scope, 'i-prior', 'sub_prior'); });
   await assert.rejects(() => begin('t-prior', 'i-prior'), /identity collision/);
+});
+test('a paid invoice repairs a failed first payment even without a subscription event', async () => {
+  await begin('t-inv', 'i-inv'); await record('i-inv', 1, 'cs_inv'); await subscription('t-inv', 'sub_inv', 'active'); await event('t-inv', 'i-inv', 'cs_inv', { resourceId: 'sub_inv', paymentStatus: 'failed', occurredAt: new Date(Date.now() + ++sequence * 1000).toISOString() }); assert.equal((await access('t-inv')).allowed, false);
+  await db.query("INSERT INTO product_invoice_v1 (product_id,gateway,provider_account_id,environment,invoice_id,tenant_id,subscription_id,status,amount_due_minor,amount_paid_minor,currency,issued_at,last_event_at) VALUES ('fixture-product','stripe','fixture-account','sandbox','in_inv','t-inv','sub_inv','paid',1,1,'BRL',now(),clock_timestamp()+interval '1 day')"); assert.equal((await access('t-inv')).allowed, true);
+  await db.query("UPDATE product_checkout_v1 SET payment_failed_at=NULL WHERE intent_id='i-inv'"); assert.equal((await access('t-inv')).allowed, false, 'an unknown failure time never grants');
+});
+test('a recovered subscription reports its change once', async () => {
+  await begin('t-chg', 'i-chg'); await record('i-chg', 1, 'cs_chg'); const seen = [];
+  const provider = { retrieveSession: async () => ({ gateway: 'stripe', externalEventId: 'r', sessionId: 'cs_chg', intentId: 'i-chg', customerId: 'c', mode: 'subscription', status: 'complete', paymentStatus: 'paid', resourceId: 'sub_chg', action: 'x', occurredAt: new Date().toISOString() }), retrieveState: async () => ({ status: 'active', observedAt: new Date().toISOString() }) };
+  for (let i = 0; i < 2; i++) await verifyCheckout(pool, scope, provider, { sessionId: 'cs_chg', tenantId: 't-chg' }, { onChange: async (_, x) => { seen.push(x.status); } }); assert.deepEqual(seen, ['active']);
 });

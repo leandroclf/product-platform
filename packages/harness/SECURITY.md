@@ -25,6 +25,7 @@ Só a versão mais recente recebe correções.
 - TLS, borda e proteção contra DDoS. O limite de requisições contém abuso simples, não um ataque distribuído.
 - Papel de runtime diferente do dono das tabelas: o dono pode desativar o trigger.
 - Cifra e guarda dos backups, que contêm dados de clientes.
+- Sessão do exemplo: "Sair" apaga o cookie, mas uma cópia dele vale até oito horas. Revogar a chave encerra a sessão na hora.
 - Autorização: o harness informa o papel da chave; o produto decide o que cada papel faz.
 - Confirmar identidade antes de emitir chave de recuperação.
 - Prazos de retenção e resposta a titulares de dados.

@@ -4,7 +4,7 @@ Como um produto usa as peças da 0.3.0 para vender. O exemplo completo está em 
 
 ## Antes de começar
 
-1. Aplique as migrations `001` a `012`, em ordem, com a ferramenta do seu produto.
+1. Aplique as migrations `001` a `013`, em ordem, com a ferramenta do seu produto.
 2. Conecte com um papel que não seja o dono das tabelas. Não conceda DELETE.
 3. No Stripe, crie os preços e uma configuração do portal **sem** troca de plano.
 4. Assine os eventos `checkout.session.*`, `customer.subscription.*`, `payment_intent.succeeded`, `charge.refunded`, `refund.failed`, `charge.dispute.*` e `invoice.*`.
@@ -43,9 +43,9 @@ Confira a assinatura e identifique o tenant pelo seu mapeamento do cliente. Depo
 
 ## Worker
 
-Além da inbox e da outbox, chame periodicamente `claimCheckoutsToVerify` + `verifyCheckout` e `runReconciliation`. Sem isso, um cliente cujo webhook se perdeu paga e fica sem acesso. O worker precisa alcançar a API do provedor.
+Além da inbox e da outbox, chame periodicamente `claimCheckoutsToVerify` + `verifyCheckout`, `runReconciliation` e `reconcileInvoices`. Sem isso, um cliente cujo webhook se perdeu paga e fica sem acesso. O worker precisa alcançar a API do provedor.
 
-O pagamento de uma **renovação** cujo webhook se perdeu não é lançado no ledger automaticamente: o acesso fica certo, mas a receita aparece menor até o evento ser reenviado pelo painel do provedor.
+O pagamento de uma **assinatura** cujo webhook se perdeu não é lançado no ledger automaticamente: o acesso fica certo, mas a receita aparece menor até o evento ser reenviado pelo painel do provedor.
 
 ## Acesso
 

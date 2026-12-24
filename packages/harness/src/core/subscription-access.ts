@@ -36,15 +36,17 @@ export async function bindPurchase(tx: SqlTransaction, scope: PaymentInboxScope,
   return 'bound';
 }
 
-/** Requires migrations 002, 003, 007 and 010. Server-side decision derived from confirmed state; nothing is granted by the purchase itself. */
+/** Requires migrations 002, 003, 007, 008 and 010. Server-side decision derived from confirmed state; nothing is granted by the purchase itself. */
 export async function resolveAccess(tx: SqlTransaction, scope: PaymentInboxScope, tenantId: string, policy: { graceSeconds: number }): Promise<AccessDecision> {
   if (!Number.isInteger(policy.graceSeconds) || policy.graceSeconds < 0 || policy.graceSeconds > 7_776_000) throw new Error('invalid grace period');
   // One-off purchases follow the ledger balance: the payment status ignores disputes and may stay refunded after a failed refund.
   const { rows } = await tx.query(`SELECT i.plan_id,COALESCE(c.mode='payment',false) AS one_off,
       CASE WHEN c.mode='payment' THEN CASE WHEN l.balance>0 THEN 'active' WHEN l.balance IS NULL THEN NULL ELSE 'canceled' END
-        -- After a failed first payment only a later return to active proves that the invoice was paid.
+        -- After a failed first payment only a later return to active, or a later paid invoice, proves that the customer paid.
         WHEN (c.payment_status='unpaid' AND s.status IN ('active','past_due')) OR (c.payment_status='failed' AND s.status IN ('active','past_due')
-          AND NOT (s.status='active' AND s.status_since>c.payment_failed_at)) THEN 'pending'
+          AND NOT (s.status='active' AND (s.status_since>COALESCE(c.payment_failed_at,'infinity') OR EXISTS (SELECT 1 FROM product_invoice_v1 v
+            WHERE v.product_id=i.product_id AND v.gateway=i.gateway AND v.provider_account_id=i.provider_account_id AND v.environment=i.environment AND v.tenant_id=i.tenant_id
+              AND v.subscription_id=i.external_resource_id AND v.status='paid' AND v.last_event_at>COALESCE(c.payment_failed_at,'infinity'))))) THEN 'pending'
         ELSE s.status END AS status,
       s.status_since+($6::integer*interval '1 second') AS grace_ends_at,
       clock_timestamp()<s.status_since+($6::integer*interval '1 second') AS in_grace

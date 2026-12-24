@@ -34,12 +34,31 @@ O label `state` diz o motivo. `signature`: segredo trocado ou tentativa de forja
 
 1. `npm run backup` grava cópia, checksum e totais em `.local/backups`. Ela contém dados de clientes: guarde cifrada e fora da máquina.
 2. `npm run restore-drill` faz uma cópia nova, restaura em um banco descartável e compara os totais. Rode após mudar o schema.
-3. Em uma restauração real, pare `api` e `worker` e preserve o banco danificado. Restaurar **desfaz** chaves revogadas e contas encerradas depois da cópia: releia a auditoria do banco antigo e repita essas ações **antes** de reabrir.
+3. Em uma restauração real, pare `api` e `worker` e preserve o banco danificado. Restaurar **desfaz** chaves revogadas e contas encerradas depois da cópia: repita essas ações **antes** de reabrir:
+
+   ```sql
+   -- no banco antigo, com o horário da cópia
+   \copy (SELECT tenant_id,action,target FROM product_audit_v1 WHERE occurred_at > '2026-01-01T00:00:00Z' AND action IN ('api_key.revoked','account.closed')) TO 'depois.csv' CSV
+   -- no banco restaurado, como dono das tabelas
+   CREATE TEMP TABLE restored_audit (tenant_id text, action text, target text);
+   \copy restored_audit FROM 'depois.csv' CSV
+   \i ops/after-restore.sql
+   ```
+
+   Se o banco antigo não puder ser lido, revogue todas as chaves e emita novas com `POST /admin/keys`.
 4. Eventos posteriores à cópia precisam ser reenviados pelo provedor. A consulta periódica recupera compras em aberto, não o histórico.
 
 ## Retenção
 
 `npm run maintenance` apaga mensagens concluídas há mais de `RETENTION_DAYS` (padrão 90, mínimo 30) e janelas de limite vencidas. O ledger, a auditoria e mensagens reprocessadas nunca são apagados.
+
+## Pedido de fatura sem resposta
+
+`POST /admin/invoices` responde `review_required` quando um passo ficou sem resposta por mais de 23 horas. Procure a fatura no provedor. Se ela não foi emitida, encerre o pedido em `POST /admin/invoices/reject` e faça outro. Se foi emitida, anule-a no provedor antes.
+
+## Receita menor que a do provedor
+
+O pagamento de uma assinatura cujo webhook se perdeu não entra no ledger sozinho, embora o acesso fique certo. Reenvie o evento `payment_intent.succeeded` pelo painel do provedor.
 
 ## Cliente sem chave
 

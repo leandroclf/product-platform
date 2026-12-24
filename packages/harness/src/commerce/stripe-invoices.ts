@@ -5,7 +5,7 @@ import { STRIPE_API_VERSION } from './stripe-checkout.js';
 import type { StripeAdapter } from './stripe.js';
 
 const api = 'https://api.stripe.com/v1/';
-const actions = new Set(['invoice.created', 'invoice.finalized', 'invoice.updated', 'invoice.paid', 'invoice.payment_failed', 'invoice.voided', 'invoice.marked_uncollectible']);
+const actions = new Set(['invoice.created', 'invoice.finalized', 'invoice.updated', 'invoice.paid', 'invoice.payment_failed', 'invoice.voided', 'invoice.marked_uncollectible', 'invoice.deleted']);
 
 export class StripeInvoices implements InvoiceProvider {
   constructor(private readonly secretKey: string, private readonly adapter: Pick<StripeAdapter, 'verifyWebhook'>, private readonly apiVersion: string = STRIPE_API_VERSION) {}
@@ -29,15 +29,26 @@ export class StripeInvoices implements InvoiceProvider {
     if (!await this.adapter.verifyWebhook(input)) throw new Error('invalid stripe webhook signature or delivery timestamp');
     const event = JSON.parse(input.rawBody) as { id: string; type: string; created: number; data?: { object?: any } };
     if (!actions.has(event.type)) return null;
-    const x = event.data?.object ?? {}, time = (seconds: number) => new Date(seconds * 1000).toISOString();
-    // Moved under `parent` in API version 2025-03-31; endpoints pinned to older versions still send the first form.
-    const subscription = x.parent?.subscription_details?.subscription ?? x.subscription;
-    if (typeof x.id !== 'string' || typeof x.customer !== 'string' || !['draft', 'open', 'paid', 'uncollectible', 'void'].includes(x.status) || typeof x.currency !== 'string') throw new Error('invalid stripe invoice event');
-    return {
-      gateway: 'stripe', externalEventId: event.id, action: event.type, occurredAt: time(event.created), invoiceId: x.id, customerId: x.customer, status: x.status as InvoiceStatus,
-      amountDueMinor: x.amount_due, amountPaidMinor: x.amount_paid, currency: x.currency.toUpperCase(), issuedAt: time(x.created),
-      ...(typeof subscription === 'string' ? { subscriptionId: subscription } : {}), ...(typeof x.number === 'string' ? { number: x.number } : {}),
-      ...(typeof x.hosted_invoice_url === 'string' ? { hostedUrl: x.hosted_invoice_url } : {}), ...(typeof x.due_date === 'number' ? { dueAt: time(x.due_date) } : {}),
-    };
+    // Only drafts can be deleted; the object still says draft.
+    const invoice = event.data?.object ?? {};
+    return invoiceEvent(event.type === 'invoice.deleted' ? { ...invoice, status: 'void' } : invoice, event.id, event.type, time(event.created));
   }
+  /** Current provider view, for invoices whose events never arrived. */
+  async retrieveInvoice(id: string): Promise<InvoiceEvent> {
+    const occurredAt = new Date().toISOString();
+    return invoiceEvent(await gatewayFetch(api + 'invoices/' + encodeURIComponent(id), { headers: { authorization: 'Bearer ' + this.secretKey, 'Stripe-Version': this.apiVersion } }), 'retrieve:' + id, 'invoice.retrieved', occurredAt);
+  }
+}
+
+const time = (seconds: number) => new Date(seconds * 1000).toISOString();
+function invoiceEvent(x: any, externalEventId: string, action: string, occurredAt: string): InvoiceEvent {
+  // Moved under `parent` in API version 2025-03-31; endpoints pinned to older versions still send the first form.
+  const subscription = x.parent?.subscription_details?.subscription ?? x.subscription;
+  if (typeof x.id !== 'string' || typeof x.customer !== 'string' || !['draft', 'open', 'paid', 'uncollectible', 'void'].includes(x.status) || typeof x.currency !== 'string') throw new Error('invalid stripe invoice event');
+  return {
+    gateway: 'stripe', externalEventId, action, occurredAt, invoiceId: x.id, customerId: x.customer, status: x.status as InvoiceStatus,
+    amountDueMinor: x.amount_due, amountPaidMinor: x.amount_paid, currency: x.currency.toUpperCase(), issuedAt: time(x.created),
+    ...(typeof subscription === 'string' ? { subscriptionId: subscription } : {}), ...(typeof x.number === 'string' ? { number: x.number } : {}),
+    ...(typeof x.hosted_invoice_url === 'string' ? { hostedUrl: x.hosted_invoice_url } : {}), ...(typeof x.due_date === 'number' ? { dueAt: time(x.due_date) } : {}),
+  };
 }

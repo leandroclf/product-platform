@@ -5,7 +5,7 @@ import { openDatabase } from './support/database.mjs';
 
 const scope = { productId: 'fixture-product', environment: 'sandbox' }, payments = { ...scope, providerAccountId: 'fixture-account', gateway: 'stripe' };
 let db, pool;
-before(async () => { db = await openDatabase(['001_payment_inbox.sql', '002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '005_usage.sql', '006_refund_reversal.sql', '007_checkout.sql', '008_invoices.sql', '009_account_keys.sql', '010_checkout_recovery.sql', '011_rate_limit.sql', '012_operations.sql']); pool = db.pool(); });
+before(async () => { db = await openDatabase(['001_payment_inbox.sql', '002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '005_usage.sql', '006_refund_reversal.sql', '007_checkout.sql', '008_invoices.sql', '009_account_keys.sql', '010_checkout_recovery.sql', '011_rate_limit.sql', '012_operations.sql', '013_invoice_recovery.sql']); pool = db.pool(); });
 after(() => db.destroy());
 const run = work => withTransaction(pool, work);
 const issue = (tenantId, role = 'owner', extra = {}) => run(tx => issueApiKey(tx, scope, { tenantId, role, ...extra })), auth = key => run(tx => authenticateApiKey(tx, scope, key)), revoke = (tenantId, keyId) => run(tx => revokeApiKey(tx, scope, tenantId, keyId));
@@ -56,6 +56,7 @@ test('an account that can still be charged cannot be closed', async () => {
   await run(tx => beginCheckout(tx, payments, { intentId: 'i8', tenantId: 't8', offer: { planId: 'pack', mode: 'payment', priceId: 'price' }, successUrl: 'https://a.test', cancelUrl: 'https://a.test' }));
   await run(tx => applyInvoiceEvent(tx, payments, 't8', { gateway: 'stripe', externalEventId: 'e', action: 'invoice.updated', occurredAt: new Date().toISOString(), invoiceId: 'in_8', customerId: 'c', status: 'uncollectible', amountDueMinor: 1, amountPaidMinor: 0, currency: 'BRL', issuedAt: new Date().toISOString() }));
   assert.deepEqual((await blockers('t8')).sort(), ['open_checkout', 'pending_payment', 'subscription', 'unpaid_invoice']);
+  await db.query("UPDATE product_checkout_v1 SET expires_at=clock_timestamp()-interval '61 minutes' WHERE tenant_id='t8'"); assert.ok(!(await blockers('t8')).includes('open_checkout'), 'a session never created does not hold the account');
   await event('t9', 'sub_9', 'subscription', 'active'); await event('t9', 'sub_9', 'subscription', 'canceled'); assert.deepEqual(await blockers('t9'), []);
   const { key } = await issue('t9', 'owner', { label: 'name' }); await run(tx => revokeAllApiKeys(tx, scope, 't9')); assert.equal(await auth(key), null); assert.equal((await run(tx => listApiKeys(tx, scope, 't9')))[0].label, null);
 });

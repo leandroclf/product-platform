@@ -12,10 +12,10 @@ serviço ou banco central. Estas capacidades **não** estão em `harness-v0.2.1`
 | Estorno que falhou e estados normalizados | `006` (requer `002` e `004`) | usada por `applyPaymentEvent` |
 | Uso | `005` | `reserveUsage`, `commitUsage`, `releaseUsage`, `readUsage` |
 | Checkout | `007` e `010` (requerem `003`) | `beginCheckout`, `applyCheckoutEvent`, `verifyCheckout` ([guia](COMMERCE.md)) |
-| Faturas | `008` | `applyInvoiceEvent`, `listInvoices`, `issueInvoice` |
+| Faturas | `008` e `013` | `applyInvoiceEvent`, `listInvoices`, `issueInvoice`, `reconcileInvoices` |
 | Chaves e auditoria | `009` | `issueApiKey`, `authenticateApiKey`, `revokeApiKey`, `recordAudit` |
 | Limite de requisições | `011` | `consumeRate` |
-| Dados do tenant | `001` a `010` | `exportTenant`, `closureBlockers` |
+| Dados do tenant | `001` a `013` | `exportTenant`, `closureBlockers` |
 | Reconciliação e retenção | `012` (requer `001`, `002`, `004` e `011`) | `runReconciliation`, `purgeFinished` |
 | Métricas | nenhuma | `renderMetrics` |
 
@@ -36,7 +36,7 @@ Estado, lançamento, mensagem e marca de processado são confirmados juntos. Exe
 - **Entrega** é ao menos uma vez. O destinatário deduplica por `messageId`.
 - **Commit com confirmação perdida** é ambíguo: releia o estado antes de repetir.
 - **Tarifa e líquido** são `null` enquanto a liquidação não cobre todo o confirmado na mesma moeda.
-- **`needs_reconciliation`** é resolvido por `runReconciliation`, que o worker precisa chamar. `resolveAccess` exige a `010`.
+- **`needs_reconciliation`** é resolvido por `runReconciliation`, que o worker precisa chamar. `resolveAccess` exige `008` e `010`.
 - **Estorno que falha** (`refund.failed`) gera `refund_reversal` e devolve o status `paid`. A documentação do Stripe não diz se
   `amount_refunded` diminui depois disso; um estorno posterior no mesmo pagamento é sinalizado para reconciliação. A
   sinal só é retirado quando `reconcilePaymentState` recebe `refundedMinor`, conferido no provedor, igual ao do ledger. A

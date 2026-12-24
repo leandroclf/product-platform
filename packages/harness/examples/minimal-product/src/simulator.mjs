@@ -133,6 +133,10 @@ export class Simulator {
     if (await this.#move(invoiceId, 'status', ['draft'], { status: 'open' })) await this.#invoiceEvent(invoiceId, 'invoice.finalized');
     return { url: this.publicOrigin + '/simulator/invoice?id=' + invoiceId };
   }
+  async retrieveInvoice(invoiceId) {
+    const { customer_id: customerId, state } = await this.get('invoice', invoiceId), at = new Date((state.createdAt ?? seconds()) * 1000).toISOString();
+    return { gateway: 'stripe', externalEventId: 'retrieve:' + invoiceId, action: 'invoice.retrieved', occurredAt: new Date().toISOString(), invoiceId, customerId, status: state.status, amountDueMinor: state.amount, amountPaidMinor: state.status === 'paid' ? state.amount : 0, currency: state.currency, issuedAt: at };
+  }
   async payInvoice(invoiceId) {
     const invoice = await this.#move(invoiceId, 'status', ['open'], { status: 'paid' });
     if (!invoice) throw new SimulatorError('invoice is not open');

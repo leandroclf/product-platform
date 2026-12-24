@@ -148,6 +148,8 @@ export async function claimCheckoutsToVerify(tx: SqlTransaction, scope: PaymentI
     RETURNING c.intent_id,c.session_id,c.tenant_id`, [...parameters(scope), limit, retrySeconds]);
   return rows.map(x => ({ intentId: x.intent_id as string, sessionId: x.session_id as string, tenantId: x.tenant_id as string }));
 }
+/** Runs in the same transaction when a check changed the status, e.g. to enqueue a product event. */
+export type ReconciliationChange = (tx: SqlTransaction, resource: { resourceId: string; type: 'payment' | 'subscription'; tenantId: string; status: string }) => Promise<void>;
 export interface CheckoutProvider {
   retrieveSession(sessionId: string): Promise<CheckoutEvent>;
   retrieveState(type: 'payment' | 'subscription', id: string): Promise<ProviderState>;
@@ -156,7 +158,7 @@ export interface CheckoutProvider {
  * Asks the provider about one claimed session and applies the answer: the session, and the payment or subscription behind it.
  * A paid customer gets access even if no webhook ever arrives. Calls the provider outside the transaction.
  */
-export async function verifyCheckout(pool: SqlPool, scope: PaymentInboxScope, provider: CheckoutProvider, claimed: { sessionId: string; tenantId: string }): Promise<{ status: string; paymentStatus: string; resolved: boolean }> {
+export async function verifyCheckout(pool: SqlPool, scope: PaymentInboxScope, provider: CheckoutProvider, claimed: { sessionId: string; tenantId: string }, options: { onChange?: ReconciliationChange } = {}): Promise<{ status: string; paymentStatus: string; resolved: boolean }> {
   let event = await provider.retrieveSession(claimed.sessionId);
   const type = event.mode, resourceId = event.status === 'complete' ? event.resourceId : undefined;
   const state = resourceId === undefined ? null : await provider.retrieveState(type, resourceId);
@@ -164,7 +166,10 @@ export async function verifyCheckout(pool: SqlPool, scope: PaymentInboxScope, pr
   if (state && event.paymentStatus === 'unpaid' && (state.status === 'canceled' || (type === 'payment' && state.status === 'failed'))) event = { ...event, paymentStatus: 'failed' };
   return withTransaction(pool, async tx => {
     const result = await applyCheckoutEvent(tx, scope, claimed.tenantId, event);
-    if (state && resourceId !== undefined) await applyProviderState(tx, scope, { resourceId, type, tenantId: claimed.tenantId }, state);
+    if (state && resourceId !== undefined) {
+      const outcome = await applyProviderState(tx, scope, { resourceId, type, tenantId: claimed.tenantId }, state);
+      if (outcome === 'applied') await options.onChange?.(tx, { resourceId, type, tenantId: claimed.tenantId, status: state.status });
+    }
     const resolved = result.status === 'expired' || result.paymentStatus === 'failed' || (result.paymentStatus === 'paid' && state !== null && (type === 'subscription' ? state.status !== 'unknown' : state.status === 'paid'));
     if (resolved) await tx.query(`UPDATE product_checkout_v1 SET resolved_at=COALESCE(resolved_at,clock_timestamp()) WHERE ${scoped} AND session_id=$5`, [...parameters(scope), claimed.sessionId]);
     return { ...result, resolved };
@@ -173,5 +178,6 @@ export async function verifyCheckout(pool: SqlPool, scope: PaymentInboxScope, pr
 /** Sessions past their deadline that nobody could resolve. The expected value is zero. */
 export async function countOverdueCheckouts(tx: SqlTransaction, scope: PaymentInboxScope): Promise<number> {
   return safeInteger((await tx.query(`SELECT COUNT(*) AS total FROM product_checkout_v1
-    WHERE ${scoped} AND session_id IS NOT NULL AND resolved_at IS NULL AND status IN ('open','complete') AND expires_at+${abandonAfter}<=statement_timestamp()`, parameters(scope))).rows[0].total);
+    WHERE ${scoped} AND session_id IS NOT NULL AND resolved_at IS NULL
+      AND (status='open' OR (status='complete' AND payment_status='paid')) AND expires_at+${abandonAfter}<=statement_timestamp()`, parameters(scope))).rows[0].total);
 }

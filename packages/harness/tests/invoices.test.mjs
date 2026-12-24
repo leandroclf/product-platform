@@ -1,11 +1,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyInvoiceEvent, InvoiceReviewRequired, issueInvoice, listInvoices, withTransaction } from '../dist/index.js';
+import { applyInvoiceEvent, closureBlockers, GatewayError, InvoiceRejected, InvoiceReviewRequired, issueInvoice, listInvoices, reconcileInvoices, rejectInvoiceRequest, withTransaction } from '../dist/index.js';
 import { openDatabase } from './support/database.mjs';
 
 const scope = { productId: 'fixture-product', providerAccountId: 'fixture-account', gateway: 'stripe', environment: 'sandbox' };
 let db, pool;
-before(async () => { db = await openDatabase(['008_invoices.sql']); pool = db.pool(); });
+before(async () => { db = await openDatabase(['001_payment_inbox.sql', '002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '005_usage.sql', '006_refund_reversal.sql', '007_checkout.sql', '008_invoices.sql', '009_account_keys.sql', '010_checkout_recovery.sql', '011_rate_limit.sql', '012_operations.sql', '013_invoice_recovery.sql']); pool = db.pool(); });
 after(() => db.destroy());
 const at = seconds => new Date(Date.UTC(2026, 0, 1) + seconds * 1000).toISOString();
 const apply = (tenantId, invoiceId, status, seconds, extra = {}) => withTransaction(pool, tx => applyInvoiceEvent(tx, scope, tenantId, { gateway: 'stripe', externalEventId: 'evt', action: 'invoice.updated', occurredAt: at(seconds), invoiceId, customerId: 'cus', status, amountDueMinor: 100, amountPaidMinor: status === 'paid' ? 100 : 0, currency: 'BRL', issuedAt: at(0), ...extra }));
@@ -50,4 +50,21 @@ test('an old unanswered step is never repeated', async () => {
   await assert.rejects(() => issueInvoice(pool, scope, provider, old), /lost answer/);
   await db.query("UPDATE product_invoice_request_v1 SET step_started_at=clock_timestamp()-interval '23 hours 1 minute' WHERE request_id='r2'");
   await assert.rejects(() => issueInvoice(pool, scope, provider, old), InvoiceReviewRequired); assert.deepEqual(provider.calls, ['create', 'item']);
+});
+
+const blockers = tenantId => withTransaction(pool, tx => closureBlockers(tx, scope, tenantId));
+test('an issued invoice is visible and blocks closing even if its events are lost', async () => {
+  assert.deepEqual((await list('t5')).map(x => [x.invoiceId, x.status, x.amountDueMinor]), [['in_r', 'open', 5000]]); 
+  const asked = [], provider = { retrieveInvoice: async id => { asked.push(id); return { gateway: 'stripe', externalEventId: 'r', action: 'invoice.retrieved', occurredAt: new Date().toISOString(), invoiceId: id, customerId: 'cus_5', status: 'paid', amountDueMinor: 5000, amountPaidMinor: 5000, currency: 'BRL', issuedAt: at(0) }; } };
+  await db.query("UPDATE product_invoice_v1 SET last_event_at=clock_timestamp() WHERE tenant_id<>'t5'"); await db.query("UPDATE product_invoice_v1 SET last_event_at=clock_timestamp()-interval '2 days' WHERE tenant_id='t5'");
+  await reconcileInvoices(pool, scope, provider); await reconcileInvoices(pool, scope, provider); assert.deepEqual(asked, ['in_r']); assert.equal((await list('t5'))[0].status, 'paid');
+});
+test('a refused request ends and an ambiguous one can be ended by the operator', async () => {
+  const refused = { ...fake({}), addInvoiceItem: async () => { throw new GatewayError(400); } }, wanted = { ...request, requestId: 'r3', tenantId: 't7' };
+  for (let i = 0; i < 2; i++) await assert.rejects(() => issueInvoice(pool, scope, refused, wanted), InvoiceRejected);
+  assert.deepEqual(await blockers('t7'), []); assert.deepEqual(await blockers('t5'), ['unpaid_invoice'], 'r2 is still unanswered');
+  assert.equal(await withTransaction(pool, tx => rejectInvoiceRequest(tx, scope, 'r2')), true); assert.equal(await withTransaction(pool, tx => rejectInvoiceRequest(tx, scope, 'r1')), false, 'finished requests stay'); assert.deepEqual(await blockers('t5'), []);
+});
+test('a refused authorization records nothing', async () => {
+  await assert.rejects(() => issueInvoice(pool, scope, fake({}), { ...request, requestId: 'r4' }, async () => { throw new Error('closed'); }), /closed/); assert.equal((await db.query("SELECT 1 FROM product_invoice_request_v1 WHERE request_id='r4'")).rows.length, 0);
 });
