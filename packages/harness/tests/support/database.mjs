@@ -9,7 +9,9 @@ const migrations = new URL('../../migrations/', import.meta.url);
  * Tests that need independent sessions must skip when `concurrent` is false. */
 export async function openDatabase(files) {
   const database = process.env.TEST_DATABASE_URL ? await server() : await embedded();
-  for (const file of files) await database.exec(await readFile(new URL(file, migrations), 'utf8'));
+  try { for (const file of files) await database.exec(await readFile(new URL(file, migrations), 'utf8')); }
+  // An open pool would keep the test process alive and hide the failure.
+  catch (error) { await database.destroy(); throw error; }
   return database;
 }
 

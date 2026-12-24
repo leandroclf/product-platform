@@ -1,12 +1,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyCheckoutEvent, applyPaymentEvent, beginCheckout, claimCheckoutsToVerify, countOverdueCheckouts, recordCheckout, resolveAccess, withTransaction } from '../dist/index.js';
+import { applyCheckoutEvent, applyPaymentEvent, beginCheckout, claimCheckoutsToVerify, countOverdueCheckouts, bindPurchase, beginPurchase, ledgerSummary, recordCheckout, rejectCheckout, resolveAccess, verifyCheckout, withTransaction } from '../dist/index.js';
 import { openDatabase } from './support/database.mjs';
 
 const scope = { productId: 'fixture-product', providerAccountId: 'fixture-account', gateway: 'stripe', environment: 'sandbox' };
 const pro = { planId: 'pro', mode: 'subscription', priceId: 'price_pro' }, pack = { planId: 'pack', mode: 'payment', priceId: 'price_pack' };
 let db, pool, sequence = 0;
-before(async () => { db = await openDatabase(['002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '006_refund_reversal.sql', '007_checkout.sql']); pool = db.pool(); });
+before(async () => { db = await openDatabase(['002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '006_refund_reversal.sql', '007_checkout.sql', '010_checkout_recovery.sql']); pool = db.pool(); });
 after(() => db.destroy());
 const run = work => withTransaction(pool, work);
 const begin = (tenantId, intentId, offer = pro, extra = {}) => run(tx => beginCheckout(tx, scope, { intentId, tenantId, offer, successUrl: 'https://app.test/ok', cancelUrl: 'https://app.test/no', ...extra }));
@@ -89,4 +89,61 @@ test('sessions without an outcome are claimed once per interval', async () => {
   const claim = () => run(tx => claimCheckoutsToVerify(tx, scope));
   assert.deepEqual(await claim(), [], 'too recent'); await db.query("UPDATE product_checkout_v1 SET next_check_at=clock_timestamp()-interval '1 second' WHERE session_id='cs_claim'");
   assert.deepEqual(await claim(), [{ intentId: 'i-claim', sessionId: 'cs_claim', tenantId: 't-claim' }]); assert.deepEqual(await claim(), []);
+});
+
+const verify = (tenantId, sessionId, event, state) => verifyCheckout(pool, scope, {
+  retrieveSession: async () => ({ gateway: 'stripe', externalEventId: 'retrieve:' + sessionId, sessionId, customerId: 'cus', status: 'complete', paymentStatus: 'paid', action: 'checkout.session.retrieved', occurredAt: new Date().toISOString(), ...event }),
+  retrieveState: async () => ({ observedAt: new Date().toISOString(), ...state }),
+}, { sessionId, tenantId });
+const paid = { status: 'paid', amountMinor: 1900, currency: 'BRL', refundedMinor: 0 };
+
+test('a purchase is recovered when no webhook ever arrives', async () => {
+  await begin('t-dark', 'i-dark', pack); await record('i-dark', 1, 'cs_dark');
+  const event = { intentId: 'i-dark', mode: 'payment', resourceId: 'pi_dark' };
+  for (let i = 0; i < 2; i++) assert.equal((await verify('t-dark', 'cs_dark', event, paid)).resolved, true);
+  assert.equal((await access('t-dark')).planId, 'pack');
+  await pay('t-dark', 'pi_dark', 'payment_intent.succeeded', 'paid', { amountMinor: 1900 });
+  assert.equal((await run(tx => ledgerSummary(tx, scope, 't-dark')))[0].paidMinor, 1900, 'the late event is not posted twice');
+  await begin('t-dark2', 'i-dark2'); await record('i-dark2', 1, 'cs_dark2');
+  await verify('t-dark2', 'cs_dark2', { intentId: 'i-dark2', mode: 'subscription', resourceId: 'sub_dark2' }, { status: 'active' });
+  assert.equal((await access('t-dark2')).planId, 'pro');
+});
+test('a refund found by the check removes access and is not repeated', async () => {
+  await begin('t-back', 'i-back', pack); await record('i-back', 1, 'cs_back');
+  await verify('t-back', 'cs_back', { intentId: 'i-back', mode: 'payment', resourceId: 'pi_back' }, { ...paid, refundedMinor: 1900 });
+  assert.equal((await access('t-back')).allowed, false);
+  await pay('t-back', 'pi_back', 'charge.refunded', 'refunded', { amountMinor: 1900 });
+  assert.equal((await run(tx => ledgerSummary(tx, scope, 't-back')))[0].refundedMinor, 1900);
+});
+test('a lost asynchronous failure is learned from the payment', async () => {
+  await begin('t-af', 'i-af', pack); await record('i-af', 1, 'cs_af');
+  const result = await verify('t-af', 'cs_af', { intentId: 'i-af', mode: 'payment', resourceId: 'pi_af', paymentStatus: 'unpaid' }, { status: 'failed' });
+  assert.deepEqual([result.paymentStatus, result.resolved], ['failed', true]);
+});
+test('a subscriber who buys a pack keeps the subscription plan', async () => {
+  await begin('t-mix', 'i-m1'); await record('i-m1', 1, 'cs_m1'); await event('t-mix', 'i-m1', 'cs_m1', { resourceId: 'sub_m1' }); await subscription('t-mix', 'sub_m1', 'active');
+  await begin('t-mix', 'i-m2', pack); await record('i-m2', 1, 'cs_m2'); await event('t-mix', 'i-m2', 'cs_m2', { mode: 'payment', resourceId: 'pi_m2' }); await pay('t-mix', 'pi_m2', 'payment_intent.succeeded', 'paid');
+  assert.equal((await access('t-mix')).planId, 'pro'); await subscription('t-mix', 'sub_m1', 'past_due'); assert.equal((await access('t-mix')).planId, 'pro');
+  await subscription('t-mix', 'sub_m1', 'canceled'); assert.equal((await access('t-mix')).planId, 'pack');
+});
+test('paying the invoice later repairs a failed first payment', async () => {
+  await begin('t-fix', 'i-fix'); await record('i-fix', 1, 'cs_fix');
+  await subscription('t-fix', 'sub_fix', 'active'); await event('t-fix', 'i-fix', 'cs_fix', { resourceId: 'sub_fix', paymentStatus: 'failed', occurredAt: new Date(Date.now() + ++sequence * 1000).toISOString() });
+  assert.equal((await access('t-fix')).allowed, false); await subscription('t-fix', 'sub_fix', 'past_due'); assert.equal((await access('t-fix')).allowed, false, 'no grace for a purchase never paid');
+  await subscription('t-fix', 'sub_fix', 'active'); assert.equal((await access('t-fix')).allowed, true);
+});
+test('a definitive refusal frees the account and an unanswered creation can be resumed', async () => {
+  const lost = await begin('t-rej', 'i-r1'), blocked = await begin('t-rej', 'i-r2');
+  assert.equal(blocked.state, 'checkout_in_progress'); const { state, ...attempt } = lost; assert.deepEqual(blocked.pending, attempt);
+  await run(tx => rejectCheckout(tx, scope, { intentId: 'i-r1', attempt: 1 })); assert.equal((await begin('t-rej', 'i-r2')).state, 'create');
+  await record('i-r2', 1, 'cs_r2'); await run(tx => rejectCheckout(tx, scope, { intentId: 'i-r2', attempt: 1 })); assert.equal((await begin('t-rej', 'i-r2')).state, 'open');
+});
+test('a late expiration never ends a newer attempt', async () => {
+  await begin('t-old', 'i-old'); await overdue('i-old', '2 hours'); assert.equal((await begin('t-old', 'i-old')).attempt, 2);
+  await event('t-old', 'i-old', 'cs_forgotten', { status: 'expired', paymentStatus: 'unpaid' }); await record('i-old', 2, 'cs_new'); assert.equal((await begin('t-old', 'i-old')).state, 'open');
+});
+test('refused checkouts leave no intent and a bound intent is not sold again', async () => {
+  await begin('t-tidy', 'i-t1'); await begin('t-tidy', 'i-t2'); assert.equal((await db.query("SELECT 1 FROM product_purchase_intent_v1 WHERE intent_id='i-t2'")).rows.length, 0);
+  await run(async tx => { await beginPurchase(tx, scope, { intentId: 'i-prior', tenantId: 't-prior', planId: 'pro' }); await bindPurchase(tx, scope, 'i-prior', 'sub_prior'); });
+  await assert.rejects(() => begin('t-prior', 'i-prior'), /identity collision/);
 });

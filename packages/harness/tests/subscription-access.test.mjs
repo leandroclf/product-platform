@@ -5,7 +5,7 @@ import { openDatabase } from './support/database.mjs';
 
 const scope = { productId: 'fixture-product', providerAccountId: 'fixture-account', gateway: 'stripe', environment: 'sandbox' };
 let db, pool, sequence = 0;
-before(async () => { db = await openDatabase(['002_financial_records.sql', '003_purchase_intents.sql', '007_checkout.sql']); pool = db.pool(); });
+before(async () => { db = await openDatabase(['002_financial_records.sql', '003_purchase_intents.sql', '007_checkout.sql', '010_checkout_recovery.sql']); pool = db.pool(); });
 after(() => db.destroy());
 const run = work => withTransaction(pool, work);
 const begin = (intentId, tenantId, planId = 'pro') => run(tx => beginPurchase(tx, scope, { intentId, tenantId, planId }));

@@ -1,5 +1,5 @@
 import type { PaymentInboxScope } from '../commerce/postgres-inbox.js';
-import type { NormalizedPaymentEvent } from '../commerce/types.js';
+import type { NormalizedPaymentEvent, ProviderState } from '../commerce/types.js';
 import { requireIdentifier, safeInteger, type SqlTransaction } from '../core/transaction.js';
 import { validateLedgerEntry } from './ledger.js';
 
@@ -161,6 +161,27 @@ export async function reconcilePaymentState(tx: SqlTransaction, scope: PaymentIn
     refundsConfirmed = safeInteger(row.refunded) === snapshot.refundedMinor;
   }
   return (await project(tx, args, { resourceId, type: snapshot.type, tenantId: requireIdentifier(snapshot.tenantId, 'tenant id'), status: snapshot.status, at, authoritative: true, refundsConfirmed })).state;
+}
+
+/**
+ * Applies everything a provider snapshot proves: the payment and refunds missing from the ledger, then the state. For resources
+ * whose events never arrived. Safe to repeat and to mix with late events. Refunds stay untouched after a failed refund.
+ */
+export async function applyProviderState(tx: SqlTransaction, scope: PaymentInboxScope, resource: { resourceId: string; type: 'payment' | 'subscription'; tenantId: string }, state: ProviderState): Promise<StateOutcome> {
+  const args = parameters(scope), { resourceId, type } = resource, tenantId = requireIdentifier(resource.tenantId, 'tenant id');
+  await lockResource(tx, args, requireIdentifier(resourceId, 'resource id'));
+  let status = state.status;
+  if (type === 'payment' && status === 'paid') {
+    if (state.amountMinor === undefined || state.currency === undefined) throw new Error('payment snapshot requires amount and currency');
+    const event = { idempotencyKey: 'snapshot:' + resourceId, gateway: scope.gateway, externalResourceId: resourceId, type, status, currency: state.currency, occurredAt: state.observedAt } as const;
+    await post(tx, args, tenantId, { ...event, externalEventId: 'snapshot:' + resourceId, action: 'payment_intent.succeeded', amountMinor: state.amountMinor });
+    if (state.refundedMinor) {
+      const reversed = (await tx.query(`SELECT 1 FROM product_ledger_entry_v1 WHERE ${scoped} AND external_resource_id=$5 AND kind='refund_reversal' LIMIT 1`, [...args, resourceId])).rows.length > 0;
+      if (!reversed) await post(tx, args, tenantId, { ...event, externalEventId: `snapshot:${resourceId}:${state.refundedMinor}`, action: 'charge.refunded', amountMinor: state.refundedMinor });
+      if (state.refundedMinor >= state.amountMinor) status = 'refunded';
+    }
+  }
+  return reconcilePaymentState(tx, scope, resourceId, { type, tenantId, status, observedAt: state.observedAt, ...(state.refundedMinor === undefined ? {} : { refundedMinor: state.refundedMinor }) });
 }
 
 export interface PendingReconciliation { resourceId: string; type: 'payment' | 'subscription'; tenantId: string; lastOccurredAt: string; }
