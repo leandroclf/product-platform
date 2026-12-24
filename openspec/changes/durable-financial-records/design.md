@@ -50,7 +50,13 @@ normalizados para o identificador do `payment_intent`, de modo que compartilham 
 - Bloqueia ledger antes de estado, ordem inversa à do código anterior. Uma atualização com eventos em processamento pode sofrer
   deadlock; o PostgreSQL aborta um lado, sem perda, e a operação precisa ser repetida.
 - Falha, sem alterar nada, se houver status não normalizado gravado por uma versão candidata anterior.
-- Em rollback, o código anterior processa `refund.failed` sem lançar o valor devolvido.
+- Em rollback, o código anterior processa `refund.failed` sem lançar o valor devolvido. O roteiro local recusa voltar a uma versão
+  sem a `006` depois de um smoke atual, porque o total estornado calculado por ela é outro.
+
+## Limite do status de pagamento
+
+Se a falha de um estorno chega depois de um evento ou snapshot mais novo, o ledger fica certo, mas o status permanece `refunded`.
+Confirmar os valores retira o alerta sem corrigir o status. Para decisões financeiras, use o ledger.
 
 ## Rollback
 
