@@ -1,0 +1,15 @@
+{
+  "name": "@leandroclf/harness-minimal-product",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "deploy": "node scripts/local-deploy.mjs up",
+    "rollback": "node scripts/local-deploy.mjs rollback",
+    "status": "node scripts/local-deploy.mjs status",
+    "down": "node scripts/local-deploy.mjs down"
+  }
+}

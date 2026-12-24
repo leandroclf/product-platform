@@ -23,8 +23,9 @@ before upgrading from the `0.1.0` pilot artifact.
 `b3375495bd86b6ee01d8430419496cbc492fbb49`; `bussola-financeira` consumes the
 `harness-v0.2.1` wheel from `4040e76bbd0ff8b5933550121b07201010919bf5`.
 Their `vendor/harness-artifact.json` files record the version and checksum.
-Local changes require a new immutable release before consumer adoption. Current primitives do not implement
-durable usage metering, webhook inbox or outbox delivery.
+Local changes require a new immutable release before consumer adoption. The published artifact does not implement
+durable usage metering, webhook inbox or outbox delivery; unreleased candidates in this checkout are described in
+[docs/DURABLE-RUNTIME.md](docs/DURABLE-RUNTIME.md) and exercised by [examples/minimal-product](examples/minimal-product/README.md).
 
 Python ProductEvent runtime is now maintained in `packages/python`, using the
 `product_platform_harness` import. Previous kit packages remain frozen compatibility

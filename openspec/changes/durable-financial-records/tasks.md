@@ -1,0 +1,13 @@
+# Tarefas
+
+- [x] Corrigir a normalização Stripe. Falha observada antes: estorno parcial de 300 saía como pagamento de 1000 em `ch_1`.
+- [x] Migration `002_financial_records.sql`.
+- [x] `applyPaymentEvent`, `recordSettlement`, `ledgerSummary`, `reconcilePaymentState` e `StripeAdapter.retrieveState`.
+- [x] Testes em PostgreSQL 16.16: 16 cenários, incluindo ordem invertida, rollback, concorrência entre sessões e append-only.- [x] Cobertura compara o bruto liquidado com o confirmado por recurso, para não superestimar o líquido quando falta o estorno.
+- [x] Achados da revisão independente em `3ccd699`: cancelamento no segundo do snapshot, empate com `pending`, estorno que
+      falha (migration `006`), cobertura com movimentos opostos ou outra moeda, tenant misturado e status cru. Quinze testes
+      falharam antes da correção.
+- [x] Achados da segunda revisão, em `e874bc1`: falha tardia de estorno e status de objetos que não são pagamento.
+- [x] Achados da revisão de banco em `0bb39a3`: snapshot só com status não confirma valores estornados, e snapshot do mesmo
+      segundo não desfaz empate.
+- [ ] BLOCKED: prova com sandbox Stripe (sem credencial de sandbox).

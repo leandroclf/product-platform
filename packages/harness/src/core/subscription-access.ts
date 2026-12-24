@@ -1,0 +1,57 @@
+import { createHash } from 'node:crypto';
+import type { PaymentInboxScope } from '../commerce/postgres-inbox.js';
+import { requireIdentifier, type SqlTransaction } from './transaction.js';
+
+export interface PurchaseIntent { intentId: string; tenantId: string; planId: string; }
+export interface AccessDecision {
+  allowed: boolean; planId: string | null;
+  reason: 'active' | 'grace_period' | 'grace_expired' | 'not_confirmed' | 'inactive' | 'no_purchase';
+  /** Set only during the grace period. */
+  graceEndsAt: string | null;
+}
+const scoped = 'product_id=$1 AND gateway=$2 AND provider_account_id=$3 AND environment=$4';
+function parameters(scope: PaymentInboxScope): unknown[] {
+  return [requireIdentifier(scope.productId, 'product id'), scope.gateway, requireIdentifier(scope.providerAccountId, 'provider account'), scope.environment];
+}
+
+/** Persist before calling the provider and commit first; pass `idempotencyKey` to the gateway. */
+export async function beginPurchase(tx: SqlTransaction, scope: PaymentInboxScope, intent: PurchaseIntent): Promise<{ created: boolean; idempotencyKey: string; externalResourceId: string | null }> {
+  const args = parameters(scope), values = [requireIdentifier(intent.intentId, 'purchase intent'), requireIdentifier(intent.tenantId, 'tenant id'), requireIdentifier(intent.planId, 'plan id')];
+  const inserted = await tx.query(`INSERT INTO product_purchase_intent_v1
+    (product_id,gateway,provider_account_id,environment,intent_id,tenant_id,plan_id) VALUES ($1,$2,$3,$4,$5,$6,$7)
+    ON CONFLICT DO NOTHING RETURNING intent_id`, [...args, ...values]);
+  const row = (await tx.query(`SELECT tenant_id,plan_id,external_resource_id FROM product_purchase_intent_v1 WHERE ${scoped} AND intent_id=$5`, [...args, intent.intentId])).rows[0];
+  if (row?.tenant_id !== intent.tenantId || row.plan_id !== intent.planId) throw new Error('purchase intent identity collision');
+  return { created: inserted.rows.length > 0, idempotencyKey: 'purchase:' + createHash('sha256').update(JSON.stringify([...args, intent.intentId])).digest('hex'), externalResourceId: row.external_resource_id as string | null };
+}
+
+/** Links the provider resource returned for this intent. A resource can never serve two intents. */
+export async function bindPurchase(tx: SqlTransaction, scope: PaymentInboxScope, intentId: string, externalResourceId: string): Promise<'bound' | 'unchanged'> {
+  const args = [...parameters(scope), requireIdentifier(intentId, 'purchase intent')];
+  const row = (await tx.query(`SELECT tenant_id,external_resource_id FROM product_purchase_intent_v1 WHERE ${scoped} AND intent_id=$5 FOR UPDATE`, args)).rows[0];
+  if (!row) throw new Error('unknown purchase intent');
+  if (row.external_resource_id === externalResourceId) return 'unchanged';
+  if (row.external_resource_id !== null) throw new Error('purchase intent is already bound');
+  await tx.query(`UPDATE product_purchase_intent_v1 SET external_resource_id=$6,bound_at=clock_timestamp() WHERE ${scoped} AND intent_id=$5`, [...args, requireIdentifier(externalResourceId, 'resource id')]);
+  return 'bound';
+}
+
+/** Server-side decision derived from confirmed state; nothing is granted by the purchase itself. */
+export async function resolveAccess(tx: SqlTransaction, scope: PaymentInboxScope, tenantId: string, policy: { graceSeconds: number }): Promise<AccessDecision> {
+  if (!Number.isInteger(policy.graceSeconds) || policy.graceSeconds < 0 || policy.graceSeconds > 7_776_000) throw new Error('invalid grace period');
+  const { rows } = await tx.query(`SELECT i.plan_id,s.status,
+      s.status_since+($6::integer*interval '1 second') AS grace_ends_at,
+      clock_timestamp()<s.status_since+($6::integer*interval '1 second') AS in_grace
+    FROM product_purchase_intent_v1 i LEFT JOIN product_payment_state_v1 s
+      ON s.product_id=i.product_id AND s.gateway=i.gateway AND s.provider_account_id=i.provider_account_id AND s.environment=i.environment
+      AND s.external_resource_id=i.external_resource_id AND s.tenant_id=i.tenant_id AND s.resource_type='subscription'
+    WHERE i.product_id=$1 AND i.gateway=$2 AND i.provider_account_id=$3 AND i.environment=$4 AND i.tenant_id=$5
+    ORDER BY i.bound_at DESC NULLS LAST,i.created_at DESC,i.intent_id`, [...parameters(scope), requireIdentifier(tenantId, 'tenant id'), policy.graceSeconds]);
+  const active = rows.find(x => x.status === 'active');
+  if (active) return { allowed: true, planId: active.plan_id as string, reason: 'active', graceEndsAt: null };
+  const grace = rows.find(x => x.status === 'past_due' && x.in_grace === true);
+  if (grace) return { allowed: true, planId: grace.plan_id as string, reason: 'grace_period', graceEndsAt: new Date(grace.grace_ends_at as string | Date).toISOString() };
+  const status = rows[0]?.status;
+  const reason = !rows.length ? 'no_purchase' : status === null || status === 'pending' ? 'not_confirmed' : status === 'past_due' ? 'grace_expired' : 'inactive';
+  return { allowed: false, planId: null, reason, graceEndsAt: null };
+}
