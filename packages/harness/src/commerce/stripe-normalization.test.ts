@@ -31,6 +31,12 @@ test('subscription lifecycle states are not lost', async () => {
     assert.equal((await normalize('customer.subscription.updated', { id: 'sub_1', status: provider })).status, expected, provider);
   }
 });
+test('objects that are not payments or subscriptions carry no payment status', async () => {
+  for (const [type, status] of [['subscription_schedule.updated', 'active'], ['setup_intent.succeeded', 'succeeded'], ['refund.updated', 'succeeded'], ['charge.refund.updated', 'succeeded'], ['payout.canceled', 'canceled']]) {
+    assert.equal((await normalize(type!, { id: 'obj_1', status })).status, 'unknown', type);
+  }
+  assert.equal((await normalize('charge.succeeded', { id: 'ch_1', status: 'succeeded' })).status, 'paid');
+});
 test('payment intent behavior is unchanged', async () => {
   const paid = await normalize('payment_intent.succeeded', { id: 'pi_1', status: 'succeeded', amount: 1000, amount_received: 1000, currency: 'brl' });
   assert.deepEqual([paid.externalResourceId, paid.amountMinor, paid.status, paid.currency], ['pi_1', 1000, 'paid', 'BRL']);

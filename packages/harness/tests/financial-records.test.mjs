@@ -167,6 +167,12 @@ test('a failed refund returns the money and the paid status in any arrival order
     const row = await state(resource); assert.deepEqual([row.status, row.needs_reconciliation], ['paid', false], resource);
   }
 });
+test('a late refund failure does not reopen a payment refunded again', async () => {
+  await apply(event('pi_f4', 'payment_intent.succeeded'));
+  for (const second of [10, 30]) await apply(event('pi_f4', 'charge.refunded', { status: 'refunded', occurredAt: at(second) }));
+  await apply(event('pi_f4', 'refund.failed', { status: 'paid', occurredAt: at(20) }));
+  const row = await state('pi_f4'); assert.deepEqual([row.status, row.needs_reconciliation], ['refunded', true]);
+});
 test('a refund after a failed one is flagged because the cumulative amount is ambiguous', async () => {
   await apply(event('pi_f3', 'payment_intent.succeeded')); await apply(event('pi_f3', 'charge.refunded', { amountMinor: 300, occurredAt: at(10) }));
   await apply(event('pi_f3', 'refund.failed', { amountMinor: 300, occurredAt: at(20) })); await apply(event('pi_f3', 'charge.refunded', { amountMinor: 300, occurredAt: at(30) }));

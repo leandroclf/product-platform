@@ -33,7 +33,8 @@ Estado, lançamento, mensagem e marca de processado são confirmados juntos. Exe
 - **`needs_reconciliation`** precisa de uma rotina que busque o estado no provedor, fora da transação, e chame
   `reconcilePaymentState`.
 - **Estorno que falha** (`refund.failed`) gera `refund_reversal` e devolve o status `paid`. A documentação do Stripe não diz se
-  `amount_refunded` diminui depois disso; um estorno posterior no mesmo pagamento é sinalizado para reconciliação.
+  `amount_refunded` diminui depois disso; um estorno posterior no mesmo pagamento é sinalizado para reconciliação. A
+  reconciliação confirma o status, mas não corrige o ledger: nesse caso confira os valores no provedor.
 - **Retenção** da outbox e da inbox é decisão do produto: o harness não apaga registros.
 - **Limite `null`** é ilimitado. Trate plano desconhecido como erro.
 - O papel de runtime não deve ser dono das tabelas: o dono pode desativar o trigger append-only.
@@ -45,6 +46,7 @@ Estado, lançamento, mensagem e marca de processado são confirmados juntos. Exe
 | `charge.refunded` | recurso `ch_…`, `paid`, valor cheio | recurso `pi_…`, valor estornado acumulado; `refunded` só no estorno total |
 | `refund.failed` | recurso `re_…`, `unknown` | recurso `pi_…`, `paid`, valor devolvido |
 | `charge.dispute.*` | recurso `dp_…` | recurso `pi_…`, status `unknown` |
+| outros objetos (`setup_intent.*`, `refund.*`, `subscription_schedule.*`) | status do objeto, como `paid` ou `active` | `unknown` |
 | assinatura `trialing`, `incomplete`, `incomplete_expired`, `paused` | `unknown` | `active`, `pending`, `canceled`, `paused` |
 
 Eventos desses tipos já aceitos pela inbox com a normalização antiga têm outro hash; esvazie a inbox antes de atualizar.

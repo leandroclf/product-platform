@@ -59,7 +59,12 @@ async function project(tx: SqlTransaction, args: unknown[], seen: Observation): 
   const age = Date.parse(seen.at) - new Date(row.last_occurred_at as string | Date).getTime();
   const same = row.status === seen.status;
   let advance = false, tie = false, review = seen.review === true;
-  if (seen.type === 'payment') advance = seen.reopen && row.status === 'refunded' ? true : paymentRank[seen.status] > paymentRank[row.status as string];
+  if (seen.type === 'payment') {
+    const reopens = seen.reopen === true && row.status === 'refunded';
+    advance = reopens ? age >= 0 : paymentRank[seen.status] > paymentRank[row.status as string];
+    // A newer refund may be the one that holds: only the provider can tell.
+    if (reopens && age < 0) review = true;
+  }
   else if (row.status !== 'canceled' && !same) {
     if (age !== 0) advance = age > 0;
     // The provider never returns to its initial state, so a tie with it has a known order.

@@ -55,11 +55,13 @@ export class StripeAdapter implements IPaymentGateway {
     const e=JSON.parse(input.rawBody); const o=e.data?.object||{}; const isSub=String(e.type).startsWith('customer.subscription.');
     const map:Record<string,string>={succeeded:'paid',requires_payment_method:'failed',active:'active',past_due:'past_due',canceled:'canceled',unpaid:'failed',
       ...(isSub?{trialing:'active',incomplete:'pending',incomplete_expired:'canceled',paused:'paused'}:{})};
+    // Other objects reuse the same words (a setup intent "succeeded", a schedule "active") without being a payment.
+    const hasStatus=isSub||/^(payment_intent|charge)\.[a-z_]+$/.test(String(e.type));
     // Refunds and disputes describe an existing payment: keep its identity so effects on it are serialized together.
     // A refunded charge keeps status "succeeded"; amount_refunded is the cumulative refunded amount.
     const isRefund=e.type==='charge.refunded', isRefundFailure=e.type==='refund.failed', isDispute=String(e.type).startsWith('charge.dispute.');
     const resourceId=isRefund||isRefundFailure||isDispute?o.payment_intent??o.charge??o.id:o.id;
-    const status=isRefund?(o.refunded===true?'refunded':'paid'):isRefundFailure?'paid':isDispute?'unknown':map[o.status]||'unknown';
+    const status=isRefund?(o.refunded===true?'refunded':'paid'):isRefundFailure?'paid':isDispute||!hasStatus?'unknown':map[o.status]||'unknown';
     return {idempotencyKey:'stripe:'+e.id,gateway:this.name,externalEventId:e.id,externalResourceId:resourceId,type:isSub?'subscription':'payment',action:e.type,status:status as any,amountMinor:isRefund?o.amount_refunded:o.amount_received??o.amount,currency:o.currency?.toUpperCase(),tenantId:o.metadata?.tenant_id,occurredAt:new Date((e.created||Math.floor(Date.now()/1000))*1000).toISOString(),rawType:e.type};
   }
 }
