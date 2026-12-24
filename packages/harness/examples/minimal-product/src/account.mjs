@@ -1,6 +1,6 @@
 // Credentials, sessions and limits of the reference product.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { authenticateApiKey, consumeRate, issueApiKey, recordAudit, revokeApiKey, withTransaction } from '@leandroclf/product-platform-harness';
+import { authenticateApiKey, confirmApiKey, consumeRate, issueApiKey, recordAudit, revokeApiKey, withTransaction } from '@leandroclf/product-platform-harness';
 import { outboxScope, publicOrigin, secret } from './config.mjs';
 import { clientAddress, cookie, reject } from './http.mjs';
 
@@ -40,7 +40,10 @@ export function accounts(pool, provider) {
     limit, refuse, byKey,
     async requireOperator(request, key) { if (!same(bearer(request), key)) await refuse(request); },
     async require(request, role = 'member') {
-      const key = bearer(request), account = key ? await byKey(key) : await bySession(request);
+      const key = bearer(request);
+      // A visitor without credentials is not guessing one, and must not use up the limit of others at the same address.
+      if (!key && !cookie(request, 'session')) reject(401, 'unauthorized');
+      const account = key ? await byKey(key) : await bySession(request);
       if (!account) return refuse(request);
       await limit('api', account.keyId, 600);
       if (role === 'owner' && account.role !== 'owner') reject(403, 'owner_required');
@@ -64,6 +67,7 @@ export function accounts(pool, provider) {
     },
     async revoke(account, keyId) {
       return withTransaction(pool, async tx => {
+        if (!await confirmApiKey(tx, outboxScope, account.tenantId, account.keyId)) reject(401, 'unauthorized');
         const { rows } = await tx.query('SELECT secret_sha256 FROM product_api_key_v1 WHERE product_id=$1 AND environment=$2 AND tenant_id=$3 AND key_id=$4', [outboxScope.productId, outboxScope.environment, account.tenantId, keyId]);
         const result = await revokeApiKey(tx, outboxScope, account.tenantId, keyId);
         if (result !== 'revoked') return result;

@@ -42,7 +42,9 @@ export async function closureBlockers(tx: SqlTransaction, scope: PaymentInboxSco
     UNION ALL SELECT 'open_checkout' WHERE EXISTS (SELECT 1 FROM product_checkout_v1 WHERE ${provider} AND status='open' AND (session_id IS NOT NULL OR expires_at+interval '1 hour'>clock_timestamp()))
     UNION ALL SELECT 'pending_payment' WHERE EXISTS (SELECT 1 FROM product_payment_state_v1 WHERE ${provider} AND resource_type='payment' AND status IN ('pending','authorized'))
       OR EXISTS (SELECT 1 FROM product_checkout_v1 WHERE ${provider} AND mode='payment' AND status='complete' AND payment_status='unpaid')
-    UNION ALL SELECT 'unpaid_invoice' WHERE EXISTS (SELECT 1 FROM product_invoice_v1 WHERE ${provider} AND status NOT IN ('paid','void'))
+    UNION ALL SELECT 'unpaid_invoice' WHERE EXISTS (SELECT 1 FROM product_invoice_v1 v WHERE ${provider} AND status NOT IN ('paid','void')
+        -- The draft left by a refused request is never finalized.
+        AND NOT (status='draft' AND EXISTS (SELECT 1 FROM product_invoice_request_v1 q WHERE q.product_id=$1 AND q.environment=$2 AND q.tenant_id=$3 AND q.gateway=$4 AND q.provider_account_id=$5 AND q.invoice_id=v.invoice_id AND q.rejected_at IS NOT NULL)))
       OR EXISTS (SELECT 1 FROM product_invoice_request_v1 WHERE ${provider} AND NOT finalized AND rejected_at IS NULL)`,
   [requireIdentifier(scope.productId, 'product id'), scope.environment, tenantId, scope.gateway, requireIdentifier(scope.providerAccountId, 'provider account')]);
   return rows.map(x => x.reason as ClosureBlocker);

@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import {
-  applyCheckoutEvent, applyInvoiceEvent, assertReturnUrl, beginCheckout, closureBlockers, commitUsage, countOverdueCheckouts, createProductEvent, exportTenant, GatewayError, InvoiceRejected, InvoiceReviewRequired,
+  applyCheckoutEvent, applyInvoiceEvent, assertReturnUrl, beginCheckout, closureBlockers, commitUsage, confirmApiKey, countOverdueCheckouts, createProductEvent, exportTenant, GatewayError, InvoiceRejected, InvoiceReviewRequired,
   issueApiKey, issueInvoice, ledgerSummary, listApiKeys, listAudit, listInvoices, monthlyPeriod, PostgresOutbox, PostgresPaymentInbox, readUsage, recordAudit, recordCheckout, rejectCheckout, rejectInvoiceRequest,
   renderMetrics, reserveUsage, resolveAccess, revokeAllApiKeys, StripeAdapter, StripeCheckout, StripeInvoices, validateProductEvent, withTransaction,
 } from '@leandroclf/product-platform-harness';
@@ -41,7 +41,7 @@ const applyCheckout = (tenantId, event) => withTransaction(pool, tx => applyChec
 /** Read under the lock that the closure also takes: a request authenticated before it must not take effect after it. */
 async function requireOpenAccount(tx, tenantId, keyId) {
   if ((await tx.query('SELECT 1 FROM app_tenant_closure WHERE tenant_id=$1', [tenantId])).rows.length) reject(403, 'account_closed');
-  if (keyId && !(await tx.query('SELECT 1 FROM product_api_key_v1 WHERE product_id=$1 AND environment=$2 AND key_id=$3 AND revoked_at IS NULL', [outboxScope.productId, environment, keyId])).rows.length) reject(401, 'unauthorized');
+  if (keyId && !await confirmApiKey(tx, outboxScope, tenantId, keyId)) reject(401, 'unauthorized');
 }
 async function createSession(customer, { state, intentId, attempt, ...request }) {
   const session = await provider.createSession({ ...request, intentId, customerExternalId: customer.customerId }).catch(async error => {
@@ -183,10 +183,11 @@ const routes = {
     }), { 'content-disposition': 'attachment; filename="dados-da-conta.json"' }];
   },
   'POST /account/close': async request => {
-    const { tenantId, actor } = await account.require(request, 'owner');
+    const { tenantId, actor, keyId } = await account.require(request, 'owner');
     if ((await readJson(request)).confirm !== tenantId) reject(400, 'confirmation_required');
     return withTransaction(pool, async tx => {
       const blockers = await closureBlockers(tx, paymentScope, tenantId);
+      await requireOpenAccount(tx, tenantId, keyId);
       if (blockers.length) return [409, { error: 'account_has_charges', blockers }];
       await revokeAllApiKeys(tx, outboxScope, tenantId);
       await tx.query('UPDATE app_tenant SET api_key_sha256=$2 WHERE tenant_id=$1', [tenantId, 'revoked:' + randomBytes(16).toString('hex')]);

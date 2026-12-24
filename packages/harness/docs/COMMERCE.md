@@ -4,7 +4,7 @@ Como um produto usa as peças da 0.3.0 para vender. O exemplo completo está em 
 
 ## Antes de começar
 
-1. Aplique as migrations `001` a `013`, em ordem, com a ferramenta do seu produto.
+1. Aplique as migrations `001` a `014`, em ordem, com a ferramenta do seu produto.
 2. Conecte com um papel que não seja o dono das tabelas. Não conceda DELETE.
 3. No Stripe, crie os preços e uma configuração do portal **sem** troca de plano.
 4. Assine os eventos `checkout.session.*`, `customer.subscription.*`, `payment_intent.succeeded`, `charge.refunded`, `refund.failed`, `charge.dispute.*` e `invoice.*`.

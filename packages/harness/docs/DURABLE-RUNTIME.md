@@ -15,7 +15,7 @@ serviço ou banco central. Estas capacidades **não** estão em `harness-v0.2.1`
 | Faturas | `008` e `013` | `applyInvoiceEvent`, `listInvoices`, `issueInvoice`, `reconcileInvoices` |
 | Chaves e auditoria | `009` | `issueApiKey`, `authenticateApiKey`, `revokeApiKey`, `recordAudit` |
 | Limite de requisições | `011` | `consumeRate` |
-| Dados do tenant | `001` a `013` | `exportTenant`, `closureBlockers` |
+| Dados do tenant | `001` a `014` | `exportTenant`, `closureBlockers` |
 | Reconciliação e retenção | `012` (requer `001`, `002`, `004` e `011`) | `runReconciliation`, `purgeFinished` |
 | Métricas | nenhuma | `renderMetrics` |
 

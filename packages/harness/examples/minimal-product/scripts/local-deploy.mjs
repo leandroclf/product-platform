@@ -94,7 +94,7 @@ function restoreDrill() {
     // The documented procedure for actions taken after the backup, on one key and one account.
     const [key, account] = [psql("SELECT key_id||' '||tenant_id FROM product_api_key_v1 WHERE revoked_at IS NULL ORDER BY key_id LIMIT 1").split(' '), psql('SELECT tenant_id FROM app_tenant WHERE tenant_id NOT IN (SELECT tenant_id FROM app_tenant_closure) ORDER BY tenant_id DESC LIMIT 1')];
     if (key[1]) {
-      const sql = `CREATE TEMP TABLE restored_audit (tenant_id text, action text, target text); INSERT INTO restored_audit VALUES ('${key[1]}','api_key.revoked','${key[0]}'),('${account}','account.closed',NULL);\n` + readFileSync(join(product, 'ops/after-restore.sql'), 'utf8');
+      const sql = `CREATE TEMP TABLE restored_audit (tenant_id text, action text, target text); COPY restored_audit FROM STDIN CSV;\n${key[1]},api_key.revoked,${key[0]}\n${account},account.closed,\n\\.\n` + readFileSync(join(product, 'ops/after-restore.sql'), 'utf8');
       run('docker', ['exec', '-i', name, 'psql', '-U', 'postgres', '-q', '-v', 'ON_ERROR_STOP=1'], { input: sql, stdio: ['pipe', 'pipe', 'inherit'] });
       assert.equal(psql(`SELECT (SELECT COUNT(*) FROM product_api_key_v1 WHERE revoked_at IS NULL AND (key_id='${key[0]}' OR tenant_id='${account}'))+(SELECT COUNT(*) FROM app_tenant WHERE tenant_id='${account}' AND api_key_sha256 NOT LIKE 'revoked:%')`), '0', 'revocations were not repeated');
     }

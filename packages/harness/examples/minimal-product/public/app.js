@@ -50,7 +50,8 @@ async function buy(planId) {
     else throw error;
   }
   if (result.url) { location.assign(result.url); return; }
-  if (result.state === 'completed') { sessionStorage.removeItem(slot); if (result.paymentStatus !== 'unpaid') { await buy(planId); return; } }
+  // While a slow payment is pending the purchase is kept: a new one could charge the customer twice.
+  if (result.state === 'completed' && result.paymentStatus !== 'unpaid') { sessionStorage.removeItem(slot); await buy(planId); return; }
   say('Estamos confirmando sua compra anterior com o provedor. Aguarde alguns minutos.');
 }
 async function signup() {

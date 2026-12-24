@@ -159,6 +159,7 @@ export async function smoke(localDir, port) {
   });
   await step('abuse is limited without blocking the provider or other accounts', async () => {
     let limited = 0; for (let i = 0; i < 70; i++) if ((await call('GET', '/access', { key: 'guess-' + i, wait: false })).status === 429) limited++;
+    assert.equal((await call('GET', '/account', { wait: false })).status, 401, 'a visitor without credentials is not an attacker');
     assert.ok(limited > 0); assert.equal((await call('GET', '/access', { key })).status, 200);
     assert.equal((await webhook('evt_burst_' + run, 'customer.subscription.updated', { id: subscriptionId, customer, status: 'active' }, { created: now - 31 })).status, 200);
   });

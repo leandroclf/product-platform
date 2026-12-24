@@ -1,11 +1,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyInvoiceEvent, applyPaymentEvent, authenticateApiKey, beginCheckout, closureBlockers, consumeRate, exportTenant, issueApiKey, listApiKeys, listAudit, recordAudit, revokeAllApiKeys, revokeApiKey, withTransaction } from '../dist/index.js';
+import { applyInvoiceEvent, applyPaymentEvent, authenticateApiKey, beginCheckout, closureBlockers, confirmApiKey, consumeRate, exportTenant, issueApiKey, listApiKeys, listAudit, recordAudit, revokeAllApiKeys, revokeApiKey, withTransaction } from '../dist/index.js';
 import { openDatabase } from './support/database.mjs';
 
 const scope = { productId: 'fixture-product', environment: 'sandbox' }, payments = { ...scope, providerAccountId: 'fixture-account', gateway: 'stripe' };
 let db, pool;
-before(async () => { db = await openDatabase(['001_payment_inbox.sql', '002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '005_usage.sql', '006_refund_reversal.sql', '007_checkout.sql', '008_invoices.sql', '009_account_keys.sql', '010_checkout_recovery.sql', '011_rate_limit.sql', '012_operations.sql', '013_invoice_recovery.sql']); pool = db.pool(); });
+before(async () => { db = await openDatabase(['001_payment_inbox.sql', '002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '005_usage.sql', '006_refund_reversal.sql', '007_checkout.sql', '008_invoices.sql', '009_account_keys.sql', '010_checkout_recovery.sql', '011_rate_limit.sql', '012_operations.sql', '013_invoice_recovery.sql', '014_reopen_unconfirmed_checkouts.sql']); pool = db.pool(); });
 after(() => db.destroy());
 const run = work => withTransaction(pool, work);
 const issue = (tenantId, role = 'owner', extra = {}) => run(tx => issueApiKey(tx, scope, { tenantId, role, ...extra })), auth = key => run(tx => authenticateApiKey(tx, scope, key)), revoke = (tenantId, keyId) => run(tx => revokeApiKey(tx, scope, tenantId, keyId));
@@ -59,4 +59,11 @@ test('an account that can still be charged cannot be closed', async () => {
   await db.query("UPDATE product_checkout_v1 SET expires_at=clock_timestamp()-interval '61 minutes' WHERE tenant_id='t8'"); assert.ok(!(await blockers('t8')).includes('open_checkout'), 'a session never created does not hold the account');
   await event('t9', 'sub_9', 'subscription', 'active'); await event('t9', 'sub_9', 'subscription', 'canceled'); assert.deepEqual(await blockers('t9'), []);
   const { key } = await issue('t9', 'owner', { label: 'name' }); await run(tx => revokeAllApiKeys(tx, scope, 't9')); assert.equal(await auth(key), null); assert.equal((await run(tx => listApiKeys(tx, scope, 't9')))[0].label, null);
+});
+test('a revocation in progress is seen by a request that authenticated before it', async () => {
+  const first = await issue('t-race'), second = await issue('t-race'), order = []; let release; const held = new Promise(resolve => { release = resolve; });
+  const revoking = run(async tx => { await revokeApiKey(tx, scope, 't-race', first.keyId); order.push('revoked'); setTimeout(release, 0); await held; });
+  while (!order.length) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(await run(tx => confirmApiKey(tx, scope, 't-race', first.keyId)), false); await revoking; assert.equal(await run(tx => confirmApiKey(tx, scope, 't-race', second.keyId)), true);
+  assert.equal(await run(tx => confirmApiKey(tx, scope, 'someone-else', second.keyId)), false);
 });

@@ -57,6 +57,12 @@ export async function revokeApiKey(tx: SqlTransaction, scope: AccountScope, tena
   await tx.query(`UPDATE product_api_key_v1 SET revoked_at=clock_timestamp() WHERE ${where} AND key_id=$4`, key);
   return 'revoked';
 }
+/** Checks again, under the lock that revocation takes, that the key which authenticated a request is still valid. Call before a change that cannot be undone. */
+export async function confirmApiKey(tx: SqlTransaction, scope: AccountScope, tenantId: string, keyId: string): Promise<boolean> {
+  await lockKeys(tx, scope, tenantId);
+  return (await tx.query(`SELECT 1 FROM product_api_key_v1 WHERE product_id=$1 AND environment=$2 AND tenant_id=$3 AND key_id=$4
+    AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())`, [...parameters(scope), tenantId, requireIdentifier(keyId, 'api key id')])).rows.length > 0;
+}
 /** Account closure: revokes everything, last owner included, and erases labels, which are free text. */
 export async function revokeAllApiKeys(tx: SqlTransaction, scope: AccountScope, tenantId: string): Promise<void> {
   await lockKeys(tx, scope, tenantId);

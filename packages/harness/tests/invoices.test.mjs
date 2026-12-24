@@ -5,7 +5,7 @@ import { openDatabase } from './support/database.mjs';
 
 const scope = { productId: 'fixture-product', providerAccountId: 'fixture-account', gateway: 'stripe', environment: 'sandbox' };
 let db, pool;
-before(async () => { db = await openDatabase(['001_payment_inbox.sql', '002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '005_usage.sql', '006_refund_reversal.sql', '007_checkout.sql', '008_invoices.sql', '009_account_keys.sql', '010_checkout_recovery.sql', '011_rate_limit.sql', '012_operations.sql', '013_invoice_recovery.sql']); pool = db.pool(); });
+before(async () => { db = await openDatabase(['001_payment_inbox.sql', '002_financial_records.sql', '003_purchase_intents.sql', '004_outbox.sql', '005_usage.sql', '006_refund_reversal.sql', '007_checkout.sql', '008_invoices.sql', '009_account_keys.sql', '010_checkout_recovery.sql', '011_rate_limit.sql', '012_operations.sql', '013_invoice_recovery.sql', '014_reopen_unconfirmed_checkouts.sql']); pool = db.pool(); });
 after(() => db.destroy());
 const at = seconds => new Date(Date.UTC(2026, 0, 1) + seconds * 1000).toISOString();
 const apply = (tenantId, invoiceId, status, seconds, extra = {}) => withTransaction(pool, tx => applyInvoiceEvent(tx, scope, tenantId, { gateway: 'stripe', externalEventId: 'evt', action: 'invoice.updated', occurredAt: at(seconds), invoiceId, customerId: 'cus', status, amountDueMinor: 100, amountPaidMinor: status === 'paid' ? 100 : 0, currency: 'BRL', issuedAt: at(0), ...extra }));
@@ -67,4 +67,10 @@ test('a refused request ends and an ambiguous one can be ended by the operator',
 });
 test('a refused authorization records nothing', async () => {
   await assert.rejects(() => issueInvoice(pool, scope, fake({}), { ...request, requestId: 'r4' }, async () => { throw new Error('closed'); }), /closed/); assert.equal((await db.query("SELECT 1 FROM product_invoice_request_v1 WHERE request_id='r4'")).rows.length, 0);
+});
+test('the draft of a refused request does not hold the account', async () => {
+  const wanted = { ...request, requestId: 'r5', tenantId: 't9' }, made = { ...fake({}), createInvoice: async () => ({ id: 'in_draft' }), addInvoiceItem: async () => { throw new GatewayError(400); } };
+  const draft = { gateway: 'stripe', externalEventId: 'e_draft', action: 'invoice.created', occurredAt: at(0), invoiceId: 'in_draft', customerId: 'cus_5', status: 'draft', amountDueMinor: 0, amountPaidMinor: 0, currency: 'BRL', issuedAt: at(0) };
+  await withTransaction(pool, tx => applyInvoiceEvent(tx, scope, 't9', draft)); assert.deepEqual(await blockers('t9'), ['unpaid_invoice']);
+  await assert.rejects(() => issueInvoice(pool, scope, made, wanted), InvoiceRejected); assert.deepEqual(await blockers('t9'), []);
 });

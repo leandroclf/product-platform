@@ -40,7 +40,7 @@ export async function runReconciliation(pool: SqlPool, scope: PaymentInboxScope,
         if (after.status !== before.status) await onChange?.(tx, { ...resource, status: after.status as string });
         if (after.needs_reconciliation) return 1;
         // A resource flagged later must not wait for the daily turn of a silent subscription.
-        await tx.query(`UPDATE product_payment_state_v1 SET next_check_at=NULL WHERE ${scoped} AND external_resource_id=$5`, [...args, resource.resourceId]);
+        if (state.status !== 'unknown') await tx.query(`UPDATE product_payment_state_v1 SET next_check_at=NULL WHERE ${scoped} AND external_resource_id=$5`, [...args, resource.resourceId]);
         return 0;
       });
     } catch { failed++; }

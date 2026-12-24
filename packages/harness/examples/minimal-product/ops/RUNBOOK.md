@@ -36,13 +36,10 @@ O label `state` diz o motivo. `signature`: segredo trocado ou tentativa de forja
 2. `npm run restore-drill` faz uma cópia nova, restaura em um banco descartável e compara os totais. Rode após mudar o schema.
 3. Em uma restauração real, pare `api` e `worker` e preserve o banco danificado. Restaurar **desfaz** chaves revogadas e contas encerradas depois da cópia: repita essas ações **antes** de reabrir:
 
-   ```sql
-   -- no banco antigo, com o horário da cópia
-   \copy (SELECT tenant_id,action,target FROM product_audit_v1 WHERE occurred_at > '2026-01-01T00:00:00Z' AND action IN ('api_key.revoked','account.closed')) TO 'depois.csv' CSV
-   -- no banco restaurado, como dono das tabelas
-   CREATE TEMP TABLE restored_audit (tenant_id text, action text, target text);
-   \copy restored_audit FROM 'depois.csv' CSV
-   \i ops/after-restore.sql
+   ```sh
+   # ANTIGO e NOVO são os containers do PostgreSQL; use o horário da cópia
+   docker exec "$ANTIGO" psql -U app_owner -d app -AtX -c "COPY (SELECT tenant_id,action,target FROM product_audit_v1 WHERE occurred_at > '2026-01-01T00:00:00Z' AND action IN ('api_key.revoked','account.closed')) TO STDOUT CSV" > depois.csv
+   { echo 'CREATE TEMP TABLE restored_audit (tenant_id text, action text, target text); COPY restored_audit FROM STDIN CSV;'; cat depois.csv; echo '\.'; cat ops/after-restore.sql; } | docker exec -i "$NOVO" psql -U app_owner -d app -X -v ON_ERROR_STOP=1
    ```
 
    Se o banco antigo não puder ser lido, revogue todas as chaves e emita novas com `POST /admin/keys`.
@@ -55,6 +52,8 @@ O label `state` diz o motivo. `signature`: segredo trocado ou tentativa de forja
 ## Pedido de fatura sem resposta
 
 `POST /admin/invoices` responde `review_required` quando um passo ficou sem resposta por mais de 23 horas. Procure a fatura no provedor. Se ela não foi emitida, encerre o pedido em `POST /admin/invoices/reject` e faça outro. Se foi emitida, anule-a no provedor antes.
+
+`request_rejected` significa que o provedor recusou o pedido. Pode sobrar um rascunho lá: exclua-o. Ele não é cobrado nem impede o encerramento da conta.
 
 ## Receita menor que a do provedor
 
