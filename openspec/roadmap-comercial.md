@@ -24,9 +24,9 @@ real em teste) → DISTRIBUTED (release) → PRODUCTION. BLOCKED cita evidência
 | C1 | [Checkout hospedado e portal](changes/hosted-checkout/proposal.md) | comprar assinatura ou item avulso | #103 | C0 | PLANNED |
 | C2 | [Faturas](changes/invoicing/proposal.md) | consultar o que foi cobrado | #104 | C1 | PLANNED |
 | C3 | [Chaves e auditoria](changes/account-keys-audit/proposal.md) | trocar credencial sem parar o uso | módulo `core` | C0 | PLANNED |
-| C4 | [Área do cliente](changes/customer-area/proposal.md) | conhecer, comprar e administrar pela tela | #103 | C1, C2, C3 | PLANNED |
+| C4 | [Área do cliente](changes/customer-area/proposal.md) | conhecer, comprar e administrar pela tela | #103 | C1, C2, C3, C6 | PLANNED |
 | C5 | [Operação](changes/operations-readiness/proposal.md) | reconciliar, restaurar backup, receber alerta | #58, limites de S2 | C1 | PLANNED |
-| C6 | [Segurança e privacidade](changes/security-privacy-baseline/proposal.md) | exportar e excluir dados; conter abuso | #102, #103 | C3 | PLANNED |
+| C6 | [Segurança e privacidade](changes/security-privacy-baseline/proposal.md) | exportar e excluir dados; conter abuso | #102, #103 | C1, C2, C3 | PLANNED |
 | C7 | [Pacote de release](changes/release-package/proposal.md) | adotar a versão com guia e prova de origem | #105 | C1 a C6 | PLANNED |
 
 Ordem de execução: C1, C2, C3, C6, C5, C4, C7. A tela vem depois das regras que ela mostra.
@@ -39,7 +39,8 @@ Ordem de execução: C1, C2, C3, C6, C5, C4, C7. A tela vem depois das regras qu
 4. Revisão independente em SHA fixo; achado corrigido volta ao passo 3.
 5. PR; CI verde; aprovação da identidade revisora; merge; exclusão da branch mergeada.
 
-As etapas são agrupadas em PRs empilhados, porque cada push descarta a aprovação do PR anterior.
+As etapas ficam em branches empilhadas enquanto o PR anterior espera aprovação, porque um push a mais descartaria a aprovação dele.
+Exceção registrada ao `AGENTS.md`: a base passa a `main` assim que o anterior é mergeado.
 
 ## O que impede o fim da linha
 
@@ -47,7 +48,7 @@ As etapas são agrupadas em PRs empilhados, porque cada push descarta a aprovaç
 | --- | --- | --- |
 | Merge dos PRs | O ruleset exige aprovação de identidade distinta e o check `independent-review-gate`; o App revisor roda no Linux do proprietário | Proprietário executa a revisão R2 |
 | SANDBOX de C1 e C2 | Não há credencial de teste do Stripe | Proprietário fornece a conta sandbox por mecanismo de secrets |
-| DISTRIBUTED | Release exige commit na `main` e autorização própria | Proprietário, após o merge |
+| DISTRIBUTED | Release exige commit na `main`, SANDBOX de C1 e C2 e autorização própria | Proprietário |
 | Tributos e nota fiscal | #104 proíbe presumir cobertura brasileira | Contador e consulta oficial |
 | Staging e produção | Sem provedor, domínio e segredos segregados (#58) | Proprietário |
 
@@ -58,6 +59,19 @@ As etapas são agrupadas em PRs empilhados, porque cada push descarta a aprovaç
 - **Oferta.** Planos, preços, moeda, política de reembolso, prazo de tolerância e termos. Os valores do exemplo são fictícios.
 - **Retenção.** Prazos legais para registros financeiros e dados pessoais. O código recebe o prazo; não o define.
 - **Primeiro produto.** Qual do portfólio adota a versão e com quais fontes para os KPIs (#123).
+
+## Donos
+
+As capacidades novas estendem módulos existentes do harness e ficam declaradas em `product-harness-ownership.yaml` antes do código:
+checkout e faturas em `commerce`; chaves, auditoria, limite e exportação em `core`. O registry só muda na release.
+
+## Regras comerciais assumidas
+
+- **Mudança de plano** está fora: o portal precisa estar configurado sem ela. Trocar exige cancelar e comprar de novo.
+- **Uma assinatura vigente por conta.** Uma segunda compra de assinatura é recusada antes de chegar ao provedor.
+- **Período de teste** concede acesso como assinatura ativa, mas nenhuma oferta do exemplo o cria.
+- **Estorno e contestação** de assinatura mudam o ledger, não o acesso; quem decide o acesso é o estado da assinatura.
+- **Avulso** dá acesso enquanto o saldo do pagamento no ledger for positivo.
 
 ## Fora do escopo
 

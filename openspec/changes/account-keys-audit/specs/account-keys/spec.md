@@ -20,3 +20,10 @@ O sistema MUST registrar a ação e o ator na mesma transação.
 #### Scenario: Ação desfeita
 - **WHEN** a transação da ação falha
 - **THEN** não resta registro de auditoria dela
+
+### Requirement: Revogação sobrevive ao rollback
+O sistema MUST manter a chave revogada inválida em versões anteriores.
+
+#### Scenario: Volta à versão sem gestão de chaves
+- **WHEN** o cliente revoga a chave original e o operador faz rollback
+- **THEN** a chave continua recusada

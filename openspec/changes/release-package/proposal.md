@@ -13,7 +13,8 @@ Quem adota precisa saber o que mudou, como atualizar e se o arquivo é o que foi
 ## Aceite
 
 - O pacote gerado instala em um projeto vazio e expõe as APIs documentadas com tipos.
-- Um banco com a migration `001` da `0.2.1` e eventos pendentes atualiza sem perda.
+- Um produto na `0.2.1`, que não tem schema, adota todas as migrations em um banco com dados próprios.
+- Quem usou uma versão candidata com inbox recebe a instrução de drená-la antes, com a consulta que comprova.
 - O guia lista toda mudança incompatível.
 
 ## Limite

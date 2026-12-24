@@ -9,14 +9,19 @@ O cliente ainda não tem como pagar: o runtime só reage a assinaturas criadas f
 - Contrato `checkout-event/v1` no kit, com corpus.
 - Sessão criada a partir da intenção persistida, com preço resolvido no servidor; assinatura ou venda avulsa.
 - `checkout.session.*` vincula a compra ao recurso do provedor e registra se o pagamento foi confirmado.
-- Sessão do portal do provedor para o próprio cliente.
+- Catálogo de ofertas no servidor: modo, preço do provedor, valor exibido e se está à venda.
+- Consulta de sessões sem desfecho no provedor, para não depender só do webhook.
+- Sessão do portal do provedor para o próprio cliente, recusada se a configuração permitir trocar de plano.
 
 ## Aceite
 
 - Preço enviado pelo cliente é ignorado; URL de retorno fora da lista é recusada.
 - Sessão concluída com pagamento pendente não concede acesso; a confirmação posterior concede.
 - Falha na criação seguida de repetição não gera segunda sessão ativa.
-- Venda avulsa paga concede acesso; estorno total o retira.
+- Nova tentativa só depois que o provedor confirma a expiração da anterior.
+- Conta com assinatura vigente ou outra sessão de assinatura aberta não abre uma segunda, mesmo em requisições simultâneas.
+- Compra paga cujo webhook nunca chegou é vinculada pela consulta periódica.
+- Avulso: estorno total ou contestação retira o acesso; reversão ou estorno que falhou o devolve; estorno parcial o mantém.
 - Um tenant não vincula nem abre sessão de outro.
 
 ## Limite

@@ -27,3 +27,31 @@ O sistema MUST aceitar somente URLs de retorno em origens configuradas.
 #### Scenario: Origem desconhecida
 - **WHEN** a URL de retorno aponta para outra origem
 - **THEN** a sessão não é criada
+
+### Requirement: Nova tentativa exige expiração confirmada
+O sistema MUST confirmar com o provedor que a sessão anterior expirou.
+
+#### Scenario: Pagamento no fim do prazo com webhook atrasado
+- **WHEN** o prazo local passou e não há evento de expiração
+- **THEN** nenhuma sessão nova é criada
+
+### Requirement: Uma assinatura vigente por conta
+O sistema MUST recusar uma segunda assinatura.
+
+#### Scenario: Duas abas
+- **WHEN** duas compras de assinatura com intenções diferentes chegam ao mesmo tempo
+- **THEN** só uma abre sessão
+
+### Requirement: Compra paga não depende do webhook
+O sistema MUST consultar o provedor para sessões sem desfecho.
+
+#### Scenario: Webhook nunca entregue
+- **WHEN** a sessão foi paga e nenhum evento chegou
+- **THEN** a consulta periódica vincula a compra
+
+### Requirement: Avulso segue o saldo
+O sistema MUST decidir o acesso avulso pelo saldo do pagamento.
+
+#### Scenario: Contestação e reversão
+- **WHEN** o valor é retirado por contestação e depois devolvido
+- **THEN** o acesso é retirado e depois concedido

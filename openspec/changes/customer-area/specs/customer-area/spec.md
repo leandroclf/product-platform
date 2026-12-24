@@ -5,7 +5,7 @@ O sistema MUST mostrar somente planos do catálogo vigente.
 
 #### Scenario: Plano removido
 - **WHEN** um plano sai do catálogo
-- **THEN** ele some da oferta e não pode ser comprado
+- **THEN** ele some da oferta, não pode ser comprado e continua valendo para quem já assina
 
 ### Requirement: Sessão segue a chave
 O sistema MUST encerrar a sessão quando a chave que a abriu é revogada.

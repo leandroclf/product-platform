@@ -6,4 +6,5 @@ não importa `packages/design-system`; a marca entra por variáveis CSS que cada
 O login troca a chave de API por um cookie de sessão assinado, `HttpOnly`, `SameSite=Strict` e de curta duração. Mutações por cookie
 exigem `Origin` igual à da aplicação. A sessão guarda o id da chave, então revogar a chave encerra a sessão.
 
-O simulador de pagamento é uma página do exemplo, disponível apenas em `sandbox`, e envia webhooks assinados ao próprio produto.
+O simulador de pagamento é uma página do exemplo. Fica desligado por padrão, exige `PAYMENT_SIMULATOR=on` e recusa iniciar se houver
+chave de provedor real. Ele guarda a "verdade do provedor" em tabela própria e envia webhooks assinados ao produto.

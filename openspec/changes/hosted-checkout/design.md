@@ -18,8 +18,31 @@ provedor é a nova tentativa. Resposta 200 só depois do commit.
 ## Repetição
 
 O provedor guarda a chave por pelo menos 24 horas, e a sessão vive no máximo 24. Dentro da validade, a mesma tentativa usa a mesma
-chave. Uma nova tentativa só começa quando a anterior expirou sem vínculo. Os parâmetros precisam ser idênticos na repetição, por
+chave. O relógio local nunca encerra uma tentativa: a próxima só começa depois de `checkout.session.expired` ou de uma consulta que
+devolva `expired`. Sem isso, um pagamento feito no fim do prazo seria cobrado duas vezes. Os parâmetros precisam ser idênticos na repetição, por
 isso `expires_at` é persistido com a tentativa.
+
+Uma tentativa que nunca recebeu o id da sessão é repetida com a mesma chave até o fim da validade. Depois dela, a sessão não pode mais
+ser paga; a tentativa é encerrada como `abandoned` uma hora após o prazo, tempo para o webhook de um pagamento já feito.
+
+## Uma assinatura por conta
+
+`beginCheckout` trava o tenant e recusa assinatura nova se houver outra em `pending`, `active`, `past_due` ou `paused`, ou uma sessão de
+assinatura aberta de outra intenção.
+
+## Quando o webhook não chega
+
+`listCheckoutsToVerify` devolve sessões sem desfecho; o worker consulta o provedor e aplica o resultado pelo mesmo caminho do evento.
+Uma métrica conta as que passaram da validade sem desfecho. Isto entra nesta etapa, não em C5, porque sem ela um cliente poderia
+pagar e ficar sem acesso.
+
+## Ordem dos eventos
+
+`payment_status` só avança: `unpaid` → `failed` → `paid`. Uma falha assíncrona encerra a compra; tentar de novo exige outra intenção.
+
+## Portal
+
+O adapter lê a configuração informada e recusa a sessão se `features.subscription_update.enabled` não for `false`.
 
 ## Acesso
 
@@ -27,8 +50,10 @@ isso `expires_at` é persistido com a tentativa.
 | --- | --- |
 | Assinatura `active` com sessão `unpaid` | negado até `async_payment_succeeded` |
 | Assinatura `active` sem sessão registrada | como hoje |
-| Avulsa com pagamento `paid` | concedido |
-| Avulsa com pagamento `refunded` | retirado |
+| Avulsa com saldo positivo no ledger | concedido |
+| Avulsa com saldo zero (estorno total ou contestação) | retirado |
+
+O avulso usa o ledger, não o status: o status não registra contestação e pode ficar `refunded` depois de um estorno que falhou.
 
 A página de sucesso apenas consulta o acesso.
 

@@ -20,3 +20,17 @@ O sistema MUST recusar tributação automática sem pré-condições confirmadas
 #### Scenario: Registro ausente
 - **WHEN** o produto pede tributação sem registro confirmado
 - **THEN** a emissão é recusada antes de qualquer chamada
+
+### Requirement: Falha de cobrança é visível
+O sistema MUST marcar a fatura aberta cuja cobrança falhou.
+
+#### Scenario: Falha atrasada
+- **WHEN** `invoice.payment_failed` chega depois de `invoice.paid`
+- **THEN** a fatura continua paga e sem marca
+
+### Requirement: Emissão retomável
+O sistema MUST recusar a repetição de resultado ambíguo.
+
+#### Scenario: Resposta perdida há mais de 23 horas
+- **WHEN** o pedido é repetido sem id de fatura gravado
+- **THEN** nada é enviado ao provedor e o pedido exige conferência

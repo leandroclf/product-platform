@@ -1,11 +1,11 @@
 ## ADDED Requirements
 
-### Requirement: Atualização preserva dados
-O sistema MUST atualizar a partir da versão publicada sem perder eventos.
+### Requirement: Adoção preserva dados do produto
+O sistema MUST aplicar as migrations sem tocar em tabelas alheias.
 
-#### Scenario: Eventos pendentes
-- **WHEN** as migrations novas são aplicadas sobre a `0.2.1` com eventos pendentes
-- **THEN** os eventos continuam processáveis
+#### Scenario: Banco existente
+- **WHEN** as migrations são aplicadas em um banco com tabelas do produto
+- **THEN** os dados do produto não mudam
 
 ### Requirement: Artefato verificável
 O sistema MUST acompanhar o artefato de checksum e inventário.
