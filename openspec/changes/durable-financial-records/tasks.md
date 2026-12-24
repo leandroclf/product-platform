@@ -3,9 +3,7 @@
 - [x] Corrigir a normalização Stripe. Falha observada antes: estorno parcial de 300 saía como pagamento de 1000 em `ch_1`.
 - [x] Migration `002_financial_records.sql`.
 - [x] `applyPaymentEvent`, `recordSettlement`, `ledgerSummary`, `reconcilePaymentState` e `StripeAdapter.retrieveState`.
-- [x] Testes em PostgreSQL 16.16: 16 cenários, incluindo ordem invertida, rollback, concorrência entre sessões e append-only.
-      Sem typecheck; caminho PGlite não executado neste host.
-- [x] Cobertura compara o bruto liquidado com o confirmado por recurso, para não superestimar o líquido quando falta o estorno.
+- [x] Testes em PostgreSQL 16.16: 16 cenários, incluindo ordem invertida, rollback, concorrência entre sessões e append-only.- [x] Cobertura compara o bruto liquidado com o confirmado por recurso, para não superestimar o líquido quando falta o estorno.
 - [x] Achados da revisão independente em `3ccd699`: cancelamento no segundo do snapshot, empate com `pending`, estorno que
       falha (migration `006`), cobertura com movimentos opostos ou outra moeda, tenant misturado e status cru. Quinze testes
       falharam antes da correção.

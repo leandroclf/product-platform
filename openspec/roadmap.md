@@ -23,8 +23,8 @@ orquestrador (`product-harness-ownership.yaml`).
 | S8 | [hosted-checkout](changes/hosted-checkout/proposal.md) | #103, #104 | R2 | S3 | BLOCKED |
 | S9 | [agent-authority](changes/agent-authority/proposal.md) | `AUTONOMOUS-COMPANY-ROADMAP.md`, fases 1 e 2 | R2 | S4 | BLOCKED |
 
-VALIDATED (local) significa testes em PostgreSQL 16.16 e deploy em Docker neste host, **sem** verificação de tipos, push, CI,
-aprovação no GitHub ou release. Evidências nos `tasks.md` de cada mudança.
+VALIDATED (local) significa testes em PostgreSQL 16.16 e deploy em Docker neste host. Integração na `main`, aprovação
+no GitHub e release são estados separados. Evidências nos `tasks.md` de cada mudança.
 
 ## Itens sem implementação nesta rodada
 
@@ -41,9 +41,8 @@ aprovação no GitHub ou release. Evidências nos `tasks.md` de cada mudança.
 - **Executor.** #102 e #103 pedem execução pelo `ai-team`. O binário não está instalado neste host e
   `install-local` responde "Linux is required". O executor efetivo é o Claude Code, nesta sessão. Os registros G1 a G4
   do `ai-team` **não** foram produzidos; a revisão por subagente não os substitui.
-- **Dependências npm.** A rede da sessão negou `registry.npmjs.org`, então `tsc` e PGlite não estão disponíveis.
-  O build local usa a remoção de tipos nativa do Node, que **não verifica tipos**. `npm run validate` completo
-  precisa passar antes de qualquer integração.
+- **Dependências npm.** Na primeira rodada a rede negou o registry, e os deploys até `d326c47` foram construídos sem verificar
+  tipos. Com o acesso liberado, `npm run validate` completo passou em `ff37d5b` sem mudança de código.
 - **Baseline antes das mudanças (2026-12-24, macOS).** Passaram: fronteiras (11), arquitetura do kit, política G6 (7) e
   artefato G6 (10). Falhas de ambiente já existentes: handoff do kit com 1 falha e 17 erros (sem PyYAML);
   engineering-team com 3 falhas e 19 erros em 55 testes (sem PyYAML/jsonschema e fora do Linux).

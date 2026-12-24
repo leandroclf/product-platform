@@ -10,5 +10,6 @@
 - [x] Queda: evento aceito com o worker morto foi lançado uma vez depois do reinício do PostgreSQL e do worker.
 - [x] Revisão independente por subagentes somente leitura: código e banco favoráveis em `d326c47`, depois de três
       rodadas de correção. Dois achados LOW aceitos como limite no design do ledger. Não substitui a aprovação exigida no GitHub.
-- [ ] BLOCKED: build com verificação de tipos (registry npm negado pela rede da sessão).
+- [x] Verificação de tipos limpa e `npm run validate` completo em `ff37d5b`: 34 testes TypeScript, 7 Python e 66 de banco, dos
+      quais 5 exigem sessões PostgreSQL independentes e são pulados em PGlite.
 - [ ] BLOCKED: staging e produção (#58).
