@@ -1,6 +1,6 @@
 {
   "name": "@leandroclf/product-platform-harness",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": false,
   "type": "module",
   "engines": {
@@ -12,6 +12,7 @@
     "validate": "npm run build && npm test && npm run test:python && npm run test:postgres",
     "test:python": "PYTHONPATH=packages/python python3 -m unittest discover -s packages/python/tests -v",
     "prepare": "npm run build",
+    "sbom": "npm sbom --sbom-format cyclonedx --omit dev --package-lock-only",
     "test:postgres": "node --test tests/*.test.mjs"
   },
   "devDependencies": {
@@ -22,10 +23,14 @@
   "files": [
     "dist",
     "README.md",
-    "!dist/**/*.test.js",
+    "!dist/**/*.test.*",
     "migrations",
     "docs/POSTGRES-PAYMENT-INBOX.md",
-    "docs/DURABLE-RUNTIME.md"
+    "docs/DURABLE-RUNTIME.md",
+    "docs/COMMERCE.md",
+    "docs/UPGRADE-0.3.md",
+    "CHANGELOG.md",
+    "SECURITY.md"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

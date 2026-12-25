@@ -8,6 +8,7 @@ RUN cd vendor && sha256sum -c SHA256SUMS \
 COPY package.json ./
 COPY migrations ./migrations
 COPY src ./src
+COPY public ./public
 
 FROM node:24.22.1-alpine
 ARG RELEASE_SHA

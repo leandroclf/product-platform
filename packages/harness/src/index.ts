@@ -10,3 +10,17 @@ export * from './core/subscription-access.js';
 export * from './growth/outbox.js';
 export * from './core/usage.js';
 export * from './observability/metrics.js';
+
+export * from './core/offers.js';
+export * from './commerce/checkout-event.js';
+export * from './commerce/stripe-checkout.js';
+export * from './commerce/checkout.js';
+export * from './commerce/invoices.js';
+export * from './commerce/stripe-invoices.js';
+export * from './core/api-keys.js';
+export * from './core/audit.js';
+export * from './core/rate-limit.js';
+export * from './core/tenant-data.js';
+export { GatewayError } from './commerce/http.js';
+export * from './commerce/reconciliation.js';
+export * from './core/retention.js';

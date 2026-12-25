@@ -13,4 +13,5 @@ execFileSync(process.execPath, [path.join(__dirname, 'validate-retired-platform-
 execFileSync(process.execPath, ['--test', path.join(__dirname, 'validate-retired-platform-names.test.cjs')], { stdio: 'inherit' });
 execFileSync(process.execPath, [path.join(__dirname, 'conformance-payment-event.cjs')], { stdio: 'inherit' });
 execFileSync(process.execPath, ['--test', path.join(__dirname, 'conformance-payment-event.test.cjs')], { stdio: 'inherit' });
+execFileSync(process.execPath, [path.join(__dirname, 'conformance-checkout-event.cjs')], { stdio: 'inherit' });
 console.log('architecture and contract conformance: OK');

@@ -21,7 +21,7 @@ O cliente ainda não tem como pagar: o runtime só reage a assinaturas criadas f
 - Nova tentativa só depois que o provedor confirma a expiração da anterior.
 - Conta com assinatura vigente ou outra sessão de assinatura aberta não abre uma segunda, mesmo em requisições simultâneas.
 - Compra paga cujo webhook nunca chegou é vinculada pela consulta periódica.
-- Avulso: estorno total ou contestação retira o acesso; reversão ou estorno que falhou o devolve; estorno parcial o mantém.
+- Avulso: estorno ou contestação do valor todo retira o acesso; reversão ou estorno que falhou o devolve; valor parcial o mantém.
 - Um tenant não vincula nem abre sessão de outro.
 
 ## Limite

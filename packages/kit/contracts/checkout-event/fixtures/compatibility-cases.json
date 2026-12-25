@@ -1,0 +1,253 @@
+[
+  {
+    "name": "paid subscription",
+    "valid": true,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "subscription",
+      "status": "complete",
+      "payment_status": "paid",
+      "resource_id": "sub_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  },
+  {
+    "name": "one-off awaiting payment",
+    "valid": true,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "payment",
+      "status": "complete",
+      "payment_status": "unpaid",
+      "resource_id": "pi_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  },
+  {
+    "name": "expired without resource",
+    "valid": true,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "subscription",
+      "status": "expired",
+      "payment_status": "unpaid",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  },
+  {
+    "name": "failed asynchronous payment",
+    "valid": true,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "subscription",
+      "status": "complete",
+      "payment_status": "failed",
+      "resource_id": "sub_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  },
+  {
+    "name": "unknown field",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "subscription",
+      "status": "complete",
+      "payment_status": "paid",
+      "resource_id": "sub_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z",
+      "amount_minor": 100
+    }
+  },
+  {
+    "name": "unknown version",
+    "valid": false,
+    "event": {
+      "schema_version": "2.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "subscription",
+      "status": "complete",
+      "payment_status": "paid",
+      "resource_id": "sub_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  },
+  {
+    "name": "unknown mode",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "setup",
+      "status": "complete",
+      "payment_status": "paid",
+      "resource_id": "sub_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  },
+  {
+    "name": "raw provider payment status",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "subscription",
+      "status": "complete",
+      "payment_status": "no_payment_required",
+      "resource_id": "sub_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  },
+  {
+    "name": "unknown status",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "subscription",
+      "status": "done",
+      "payment_status": "paid",
+      "resource_id": "sub_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  },
+  {
+    "name": "missing customer",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "mode": "subscription",
+      "status": "complete",
+      "payment_status": "paid",
+      "resource_id": "sub_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  },
+  {
+    "name": "empty intent",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "",
+      "customer_id": "cus_1",
+      "mode": "subscription",
+      "status": "complete",
+      "payment_status": "paid",
+      "resource_id": "sub_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  },
+  {
+    "name": "empty resource",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "subscription",
+      "status": "complete",
+      "payment_status": "paid",
+      "resource_id": "",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  },
+  {
+    "name": "impossible date",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "stripe",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "subscription",
+      "status": "complete",
+      "payment_status": "paid",
+      "resource_id": "sub_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-02-30T12:00:00Z"
+    }
+  },
+  {
+    "name": "unsupported gateway",
+    "valid": false,
+    "event": {
+      "schema_version": "1.0",
+      "gateway": "mercado_pago",
+      "external_event_id": "evt_1",
+      "session_id": "cs_1",
+      "intent_id": "intent-1",
+      "customer_id": "cus_1",
+      "mode": "subscription",
+      "status": "complete",
+      "payment_status": "paid",
+      "resource_id": "sub_1",
+      "action": "checkout.session.completed",
+      "occurred_at": "2026-12-24T12:00:00Z"
+    }
+  }
+]

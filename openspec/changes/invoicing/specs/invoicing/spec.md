@@ -32,5 +32,5 @@ O sistema MUST marcar a fatura aberta cuja cobrança falhou.
 O sistema MUST recusar a repetição de resultado ambíguo.
 
 #### Scenario: Resposta perdida há mais de 23 horas
-- **WHEN** o pedido é repetido sem id de fatura gravado
+- **WHEN** o pedido é repetido com a fatura, o item ou a finalização sem resultado gravado
 - **THEN** nada é enviado ao provedor e o pedido exige conferência

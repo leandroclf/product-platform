@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://product-platform-kit/contracts/checkout-event/v1.schema.json",
+  "title": "CheckoutEvent",
+  "description": "Links a hosted checkout session to a purchase intent. It never represents money movement.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "gateway",
+    "external_event_id",
+    "session_id",
+    "intent_id",
+    "customer_id",
+    "mode",
+    "status",
+    "payment_status",
+    "action",
+    "occurred_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "gateway": {
+      "enum": [
+        "stripe"
+      ]
+    },
+    "external_event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "session_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "intent_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "customer_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mode": {
+      "enum": [
+        "payment",
+        "subscription"
+      ]
+    },
+    "status": {
+      "enum": [
+        "open",
+        "complete",
+        "expired"
+      ]
+    },
+    "payment_status": {
+      "enum": [
+        "unpaid",
+        "failed",
+        "paid"
+      ]
+    },
+    "resource_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "action": {
+      "type": "string",
+      "minLength": 1
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

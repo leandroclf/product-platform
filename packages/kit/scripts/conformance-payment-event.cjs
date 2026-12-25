@@ -39,9 +39,9 @@ function valid(schema, value) {
   }).every(Boolean);
 }
 
-function run(schema = read('v1.schema.json'), cases = read('fixtures/compatibility-cases.json')) {
+function run(schema = read('v1.schema.json'), cases = read('fixtures/compatibility-cases.json'), contract = 'payment-event/v1') {
   if (!cases.some(x => x.valid) || !cases.some(x => !x.valid)) throw new Error('corpus needs valid and invalid cases');
-  for (const item of cases) if (valid(schema, item.event) !== item.valid) throw new Error('payment-event/v1 mismatch: ' + item.name);
+  for (const item of cases) if (valid(schema, item.event) !== item.valid) throw new Error(contract + ' mismatch: ' + item.name);
   return cases.length;
 }
 module.exports = { run };

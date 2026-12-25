@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relatórios — planos e conta</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Ir para o conteúdo</a>
+<header class="top">
+  <a class="brand" href="/">Relatórios</a>
+  <nav aria-label="Conta"><span id="who"></span><button id="logout" class="quiet" hidden>Sair</button></nav>
+</header>
+<main id="main" tabindex="-1">
+  <p id="notice" role="status" aria-live="polite"></p>
+  <noscript><p class="notice bad">Esta página precisa de JavaScript para mostrar planos e conta.</p></noscript>
+
+  <section id="account" aria-labelledby="account-title" hidden>
+    <h1 id="account-title">Sua conta</h1>
+    <div class="status"><div><p id="plan" class="big"></p><p id="usage"></p></div><button id="portal" hidden>Gerenciar assinatura</button></div>
+    <form id="report-form" class="row"><label>Nome do relatório<input name="reportId" required maxlength="60" pattern="[A-Za-z0-9][A-Za-z0-9_.:\-]*" title="Letras, números, ponto, hífen e sublinhado"></label><button>Criar relatório</button></form>
+  </section>
+
+  <section id="offers" aria-labelledby="offers-title">
+    <h1 id="offers-title">Planos</h1>
+    <p>Preços fictícios, em ambiente de demonstração. Nenhuma cobrança real acontece.</p>
+    <ul id="offer-list" class="offers"></ul>
+  </section>
+
+  <section id="enter" aria-labelledby="enter-title" hidden>
+    <h2 id="enter-title">Entrar</h2>
+    <form id="login" class="row"><label>Chave de acesso<input name="key" type="password" autocomplete="current-password" required></label><button>Entrar</button></form>
+    <p>Ainda não tem conta? <button id="signup" class="link">Criar conta</button></p>
+  </section>
+
+  <section id="invoices" aria-labelledby="invoices-title" hidden><h2 id="invoices-title">Faturas</h2><div id="invoice-list"></div></section>
+
+  <section id="keys" aria-labelledby="keys-title" hidden>
+    <h2 id="keys-title">Chaves de acesso</h2>
+    <p>Para trocar uma chave sem parar o uso: crie a nova, atualize seus sistemas e só depois revogue a antiga.</p>
+    <div id="key-list"></div>
+    <form id="new-key" class="row"><label>Nome<input name="label" required maxlength="80"></label><label>Papel<select name="role"><option value="member">Uso — acesso e relatórios</option><option value="owner">Dono — também compras, chaves e dados</option></select></label><button>Criar chave</button></form>
+  </section>
+
+  <section id="history" aria-labelledby="history-title" hidden><h2 id="history-title">Atividade da conta</h2><div id="audit-list"></div></section>
+
+  <section id="data" aria-labelledby="data-title" hidden>
+    <h2 id="data-title">Seus dados</h2>
+    <p><a id="export" href="/export" download="dados-da-conta.json">Baixar todos os dados da conta</a></p>
+    <details><summary>Encerrar conta</summary>
+      <p>As chaves deixam de funcionar na hora e não há como desfazer. Registros financeiros são mantidos.</p>
+      <form id="close" class="row"><label>Digite <strong id="close-id"></strong> para confirmar<input name="confirm" required autocomplete="off"></label><button class="danger">Encerrar conta</button></form>
+    </details>
+  </section>
+</main>
+<dialog id="secret" aria-labelledby="secret-title">
+  <h2 id="secret-title">Guarde sua chave</h2>
+  <p>Ela aparece só desta vez. Quem tiver a chave acessa a conta.</p>
+  <p><code id="secret-value" tabindex="0"></code></p>
+  <p class="actions"><button id="copy">Copiar</button><button id="secret-done" class="quiet">Já guardei</button></p>
+</dialog>
+</body>
+</html>

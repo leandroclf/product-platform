@@ -15,6 +15,10 @@ x-app: &app
 
 x-env: &env
   APP_ENVIRONMENT: sandbox
+  PAYMENT_SIMULATOR: "on"
+  PUBLIC_ORIGIN: "http://127.0.0.1:${APP_PORT:-18190}"
+  # Short so that the smoke test can prove the recovery of a lost webhook. The default is 600.
+  CHECKOUT_VERIFY_SECONDS: "3"
   DATABASE_URL: postgres://app_runtime@postgres:5432/app
   RUNTIME_PASSWORD_FILE: /run/secrets/runtime_password
 
@@ -39,8 +43,8 @@ services:
   migrate:
     <<: *app
     command: ["node", "src/migrate.mjs"]
-    environment: { <<: *env, DATABASE_URL: "postgres://app_owner@postgres:5432/app", OWNER_PASSWORD_FILE: /run/secrets/owner_password }
-    secrets: [owner_password, runtime_password]
+    environment: { <<: *env, DATABASE_URL: "postgres://app_owner@postgres:5432/app", OWNER_PASSWORD_FILE: /run/secrets/owner_password, MAINTENANCE_PASSWORD_FILE: /run/secrets/maintenance_password }
+    secrets: [owner_password, runtime_password, maintenance_password]
     depends_on: { postgres: { condition: service_healthy } }
 
   api:
@@ -63,6 +67,14 @@ services:
     depends_on: { api: { condition: service_healthy } }
     healthcheck: { test: ["CMD", "node", "src/healthcheck.mjs", "worker"], interval: 10s, timeout: 5s, retries: 6 }
 
+  # Not part of the running stack: started on demand by scripts/local-deploy.mjs.
+  maintenance:
+    <<: *app
+    profiles: [ops]
+    command: ["node", "src/maintenance.mjs"]
+    environment: { <<: *env, DATABASE_URL: "postgres://app_maintenance@postgres:5432/app", MAINTENANCE_PASSWORD_FILE: /run/secrets/maintenance_password }
+    secrets: [maintenance_password]
+
 networks:
   # No route out: postgres and worker cannot reach the internet.
   internal: { internal: true }
@@ -74,6 +86,7 @@ volumes:
 secrets:
   owner_password: { file: "${LOCAL_DIR:?}/secrets/owner_password" }
   runtime_password: { file: "${LOCAL_DIR:?}/secrets/runtime_password" }
+  maintenance_password: { file: "${LOCAL_DIR:?}/secrets/maintenance_password" }
   admin_key: { file: "${LOCAL_DIR:?}/secrets/admin_key" }
   receiver_key: { file: "${LOCAL_DIR:?}/secrets/receiver_key" }
   webhook_secret: { file: "${LOCAL_DIR:?}/secrets/webhook_secret" }

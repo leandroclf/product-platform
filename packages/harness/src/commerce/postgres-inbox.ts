@@ -146,10 +146,11 @@ export class PostgresPaymentInbox {
   async stats(scope: PaymentInboxScope): Promise<{ pending: number; processed: number; deadLetter: number; oldestPendingAgeSeconds: number | null }> {
     const args=parameters(scope), client=await this.pool.connect();
     try {
-      const row=(await client.query(`SELECT COUNT(*) FILTER (WHERE state='pending') AS pending,
-        COUNT(*) FILTER (WHERE state='processed') AS processed, COUNT(*) FILTER (WHERE state='dead_letter') AS dead_letter,
-        EXTRACT(EPOCH FROM (clock_timestamp()-(MIN(received_at) FILTER (WHERE state='pending')))) AS age
-        FROM product_payment_inbox_v1 WHERE ${predicate}`,args)).rows[0];
+      // One subquery per state, so each one uses its partial index.
+      const total=(state:string)=>`(SELECT COUNT(*) FROM product_payment_inbox_v1 WHERE ${predicate} AND state='${state}')`;
+      const row=(await client.query(`SELECT COUNT(*) AS pending,${total('processed')} AS processed,${total('dead_letter')} AS dead_letter,
+        EXTRACT(EPOCH FROM clock_timestamp()-MIN(received_at)) AS age
+        FROM product_payment_inbox_v1 WHERE ${predicate} AND state='pending'`,args)).rows[0];
       const count=(value:unknown)=>{const n=Number(value);if(!Number.isSafeInteger(n)||n<0)throw new Error('invalid payment inbox count');return n;};
       return {pending:count(row.pending),processed:count(row.processed),deadLetter:count(row.dead_letter),oldestPendingAgeSeconds:row.age===null?null:Math.max(0,Number(row.age))};
     } finally {client.release();}

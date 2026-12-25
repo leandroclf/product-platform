@@ -10,6 +10,10 @@
     "deploy": "node scripts/local-deploy.mjs up",
     "rollback": "node scripts/local-deploy.mjs rollback",
     "status": "node scripts/local-deploy.mjs status",
-    "down": "node scripts/local-deploy.mjs down"
+    "down": "node scripts/local-deploy.mjs down",
+    "backup": "node scripts/local-deploy.mjs backup",
+    "restore-drill": "node scripts/local-deploy.mjs restore-drill",
+    "load": "node scripts/local-deploy.mjs load",
+    "maintenance": "node scripts/local-deploy.mjs maintenance"
   }
 }

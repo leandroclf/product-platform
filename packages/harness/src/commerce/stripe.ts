@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { IPaymentGateway, WebhookInput } from './gateway.js';
-import type { ChargeInput, CustomerInput, GatewayRef, NormalizedPaymentEvent, SubscriptionInput } from './types.js';
+import type { ChargeInput, CustomerInput, GatewayRef, NormalizedPaymentEvent, ProviderState, SubscriptionInput } from './types.js';
 import { formBody, gatewayFetch } from './http.js';
 
 export class StripeAdapter implements IPaymentGateway {
@@ -27,14 +27,17 @@ export class StripeAdapter implements IPaymentGateway {
   }
   async cancelSubscription(id:string):Promise<void>{ await gatewayFetch('https://api.stripe.com/v1/subscriptions/'+encodeURIComponent(id),{method:'DELETE',headers:this.headers()}); }
   /** Read-only snapshot for reconciliation. observedAt precedes the request, so later events still win. */
-  async retrieveState(type:'payment'|'subscription',id:string):Promise<{status:NormalizedPaymentEvent['status'];observedAt:string}>{
+  async retrieveState(type:'payment'|'subscription',id:string):Promise<ProviderState>{
     const observedAt=new Date().toISOString(), resource=type==='payment'?'payment_intents':'subscriptions';
-    const r=await gatewayFetch<{id:string;status:string}>('https://api.stripe.com/v1/'+resource+'/'+encodeURIComponent(id),{headers:this.headers()});
+    const r=await gatewayFetch<{id:string;status:string;amount_received?:number;currency?:string;latest_charge?:{amount_refunded?:number}|string|null}>('https://api.stripe.com/v1/'+resource+'/'+encodeURIComponent(id)+(type==='payment'?'?expand[]=latest_charge':''),{headers:this.headers()});
     if(r.id!==id)throw new Error('stripe returned a different resource');
     const map:Record<string,string>=type==='payment'
       ?{succeeded:'paid',requires_payment_method:'failed',canceled:'canceled',requires_capture:'authorized',processing:'pending',requires_action:'pending',requires_confirmation:'pending'}
       :{active:'active',trialing:'active',past_due:'past_due',canceled:'canceled',incomplete_expired:'canceled',unpaid:'failed',incomplete:'pending',paused:'paused'};
-    return {status:(map[r.status]??'unknown') as NormalizedPaymentEvent['status'],observedAt};
+    const status=(map[r.status]??'unknown') as NormalizedPaymentEvent['status'], charge=r.latest_charge;
+    if(status!=='paid')return {status,observedAt};
+    if(!Number.isSafeInteger(r.amount_received)||typeof r.currency!=='string')throw new Error('stripe returned a payment without amount');
+    return {status,observedAt,amountMinor:r.amount_received,currency:r.currency.toUpperCase(),...(charge&&typeof charge==='object'&&Number.isSafeInteger(charge.amount_refunded)?{refundedMinor:charge.amount_refunded}:{})};
   }
   async verifyWebhook({rawBody,headers}:WebhookInput):Promise<boolean>{
     const sig=headers.get('stripe-signature');
